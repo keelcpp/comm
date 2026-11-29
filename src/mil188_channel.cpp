@@ -164,18 +164,18 @@ ArrayRef<c64> mil188_constellation(i32 order) noexcept {
     }
 }
 
-CommStatus mil188_qam_mod(ArrayRef<i32> symbols, i32 order, MutArrayRef<c64> out) noexcept {
+Error mil188_qam_mod(ArrayRef<i32> symbols, i32 order, MutArrayRef<c64> out) noexcept {
     const ArrayRef<c64> table = mil188_constellation(order);
     if (table.empty() || out.size() < symbols.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     return genqam_mod(symbols, table, out);
 }
 
-CommStatus mil188_qam_demod(ArrayRef<c64> samples, i32 order, MutArrayRef<i32> out) noexcept {
+Error mil188_qam_demod(ArrayRef<c64> samples, i32 order, MutArrayRef<i32> out) noexcept {
     const ArrayRef<c64> table = mil188_constellation(order);
     if (table.empty() || out.size() < samples.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     return genqam_demod(samples, table, out);
 }
@@ -189,7 +189,7 @@ f64 ber_awgn(f64 ebno_db, AwgnMod mod, i32 order) noexcept {
     const f64 ebno = pow(10.0, ebno_db / 10.0);
     const f64 md = as<f64>(order);
     switch (mod) {
-    case AwgnMod::kPsk: {
+    case AwgnMod::Psk: {
         if (order == 2 || order == 4) {
             return 0.5 * erfc(sqrt(ebno));
         }
@@ -197,7 +197,7 @@ f64 ber_awgn(f64 ebno_db, AwgnMod mod, i32 order) noexcept {
         const f64 arg = sqrt(2.0 * k * ebno) * sin(kPi / md);
         return (2.0 / k) * 0.5 * erfc(arg * kInvSqrt2);
     }
-    case AwgnMod::kQam: {
+    case AwgnMod::Qam: {
         if (order < 4) {
             return Limits<f64>::quiet_nan();
         }
@@ -206,14 +206,14 @@ f64 ber_awgn(f64 ebno_db, AwgnMod mod, i32 order) noexcept {
         const f64 base = erfc(sqrt(3.0 * k * ebno / (2.0 * (md - 1.0))));
         return 2.0 * (1.0 - 1.0 / rt) * base / k;
     }
-    case AwgnMod::kPam: {
+    case AwgnMod::Pam: {
         const f64 k = log2(md);
         const f64 base = erfc(sqrt(3.0 * k * ebno / (md * md - 1.0)));
         return (md - 1.0) / (md * k) * base;
     }
-    case AwgnMod::kFsk:
+    case AwgnMod::Fsk:
         return 0.5 * erfc(sqrt(0.5 * ebno));
-    case AwgnMod::kDpsk:
+    case AwgnMod::Dpsk:
         return 0.5 * exp(-ebno);
     }
     return Limits<f64>::quiet_nan();

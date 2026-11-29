@@ -7,23 +7,21 @@ namespace keel::comm {
 namespace {
 
 [[nodiscard]] i32 symbol_to_idx(i32 s, i32 order, SymbolOrder mapping) noexcept {
-    if (mapping == SymbolOrder::kBinary) {
+    if (mapping == SymbolOrder::Binary) {
         return s;
     }
     return as<i32>(from_gray(as<u32>(s))) % order;
 }
 
 [[nodiscard]] i32 idx_to_symbol(i32 k, i32 order, SymbolOrder mapping) noexcept {
-    if (mapping == SymbolOrder::kBinary) {
+    if (mapping == SymbolOrder::Binary) {
         return k;
     }
     return as<i32>(to_gray(as<u32>(k))) % order;
 }
 
 [[nodiscard]] f64 pam_amp(i32 s, i32 order, SymbolOrder mapping) noexcept {
-    const i32 k = (mapping == SymbolOrder::kBinary)
-                      ? s
-                      : as<i32>(from_gray(as<u32>(s)));
+    const i32 k = (mapping == SymbolOrder::Binary) ? s : as<i32>(from_gray(as<u32>(s)));
     return 2.0 * as<f64>(k) - as<f64>(order - 1);
 }
 
@@ -46,7 +44,7 @@ namespace {
 
 [[nodiscard]] i32 pam_amp_to_symbol(f64 amp, i32 order, SymbolOrder mapping) noexcept {
     const i32 k = clamp_rounded_i32(0.5 * (amp + as<f64>(order - 1)), order - 1);
-    if (mapping == SymbolOrder::kBinary) {
+    if (mapping == SymbolOrder::Binary) {
         return k;
     }
     return as<i32>(to_gray(as<u32>(k)));
@@ -67,15 +65,15 @@ struct QamGrid {
 
 } // namespace
 
-CommStatus psk_mod(ArrayRef<i32> symbols, i32 order, f64 init_phase, SymbolOrder mapping,
-                   MutArrayRef<c64> out) noexcept {
+Error psk_mod(ArrayRef<i32> symbols, i32 order, f64 init_phase, SymbolOrder mapping,
+              MutArrayRef<c64> out) noexcept {
     if (order < 2 || !keel::is_finite(init_phase) || out.size() < symbols.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const usize n = symbols.size();
     for (usize i = 0; i < n; ++i) {
         if (symbols[i] < 0 || symbols[i] >= order) {
-            return CommStatus::kInvalidArgument;
+            return ErrorCode::InvalidArgument;
         }
     }
     const f64 dphi = kTau / as<f64>(order);
@@ -84,13 +82,13 @@ CommStatus psk_mod(ArrayRef<i32> symbols, i32 order, f64 init_phase, SymbolOrder
         const f64 theta = dphi * as<f64>(k) + init_phase;
         out[i] = c64(keel::cos(theta), keel::sin(theta));
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus psk_demod(ArrayRef<c64> samples, i32 order, f64 init_phase, SymbolOrder mapping,
-                     MutArrayRef<i32> out) noexcept {
+Error psk_demod(ArrayRef<c64> samples, i32 order, f64 init_phase, SymbolOrder mapping,
+                MutArrayRef<i32> out) noexcept {
     if (order < 2 || !keel::is_finite(init_phase) || out.size() < samples.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const usize n = samples.size();
     const f64 dphi = kTau / as<f64>(order);
@@ -99,18 +97,18 @@ CommStatus psk_demod(ArrayRef<c64> samples, i32 order, f64 init_phase, SymbolOrd
         const i32 k = wrap_angle_to_idx(angle, dphi, order);
         out[i] = idx_to_symbol(k, order, mapping);
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus dpsk_mod(ArrayRef<i32> symbols, i32 order, f64 phase_rot, SymbolOrder mapping,
-                    MutArrayRef<c64> out) noexcept {
+Error dpsk_mod(ArrayRef<i32> symbols, i32 order, f64 phase_rot, SymbolOrder mapping,
+               MutArrayRef<c64> out) noexcept {
     if (order < 2 || !keel::is_finite(phase_rot) || out.size() < symbols.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const usize n = symbols.size();
     for (usize i = 0; i < n; ++i) {
         if (symbols[i] < 0 || symbols[i] >= order) {
-            return CommStatus::kInvalidArgument;
+            return ErrorCode::InvalidArgument;
         }
     }
     const f64 dphi = kTau / as<f64>(order);
@@ -120,13 +118,13 @@ CommStatus dpsk_mod(ArrayRef<i32> symbols, i32 order, f64 phase_rot, SymbolOrder
         phase = keel::fmod(phase + phase_rot + dphi * as<f64>(k), kTau);
         out[i] = c64(keel::cos(phase), keel::sin(phase));
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus dpsk_demod(ArrayRef<c64> samples, i32 order, f64 phase_rot, SymbolOrder mapping,
-                      MutArrayRef<i32> out) noexcept {
+Error dpsk_demod(ArrayRef<c64> samples, i32 order, f64 phase_rot, SymbolOrder mapping,
+                 MutArrayRef<i32> out) noexcept {
     if (order < 2 || !keel::is_finite(phase_rot) || out.size() < samples.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const usize n = samples.size();
     const f64 dphi = kTau / as<f64>(order);
@@ -137,18 +135,18 @@ CommStatus dpsk_demod(ArrayRef<c64> samples, i32 order, f64 phase_rot, SymbolOrd
         out[i] = idx_to_symbol(k, order, mapping);
         prev_phase = cur;
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus pam_mod(ArrayRef<i32> symbols, i32 order, f64 init_phase, SymbolOrder mapping,
-                   MutArrayRef<c64> out) noexcept {
+Error pam_mod(ArrayRef<i32> symbols, i32 order, f64 init_phase, SymbolOrder mapping,
+              MutArrayRef<c64> out) noexcept {
     if (order < 2 || !keel::is_finite(init_phase) || out.size() < symbols.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const usize n = symbols.size();
     for (usize i = 0; i < n; ++i) {
         if (symbols[i] < 0 || symbols[i] >= order) {
-            return CommStatus::kInvalidArgument;
+            return ErrorCode::InvalidArgument;
         }
     }
     const c64 phase =
@@ -157,13 +155,13 @@ CommStatus pam_mod(ArrayRef<i32> symbols, i32 order, f64 init_phase, SymbolOrder
         const f64 amp = pam_amp(symbols[i], order, mapping);
         out[i] = c64(amp, 0.0) * phase;
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus pam_demod(ArrayRef<c64> samples, i32 order, f64 init_phase, SymbolOrder mapping,
-                     MutArrayRef<i32> out) noexcept {
+Error pam_demod(ArrayRef<c64> samples, i32 order, f64 init_phase, SymbolOrder mapping,
+                MutArrayRef<i32> out) noexcept {
     if (order < 2 || !keel::is_finite(init_phase) || out.size() < samples.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const usize n = samples.size();
     const c64 inv = keel::polar(1.0, -init_phase);
@@ -171,18 +169,18 @@ CommStatus pam_demod(ArrayRef<c64> samples, i32 order, f64 init_phase, SymbolOrd
         const c64 c = samples[i] * inv;
         out[i] = pam_amp_to_symbol(c.real(), order, mapping);
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus qam_mod(ArrayRef<i32> symbols, i32 order, SymbolOrder mapping, bool unit_power,
-                   MutArrayRef<c64> out) noexcept {
+Error qam_mod(ArrayRef<i32> symbols, i32 order, SymbolOrder mapping, bool unit_power,
+              MutArrayRef<c64> out) noexcept {
     if (order < 4 || out.size() < symbols.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const usize n = symbols.size();
     for (usize i = 0; i < n; ++i) {
         if (symbols[i] < 0 || symbols[i] >= order) {
-            return CommStatus::kInvalidArgument;
+            return ErrorCode::InvalidArgument;
         }
     }
     const QamGrid g = factor_qam_grid(order);
@@ -197,23 +195,19 @@ CommStatus qam_mod(ArrayRef<i32> symbols, i32 order, SymbolOrder mapping, bool u
         const i32 s = symbols[i];
         const i32 col = s / g.kq;
         const i32 row = s % g.kq;
-        const i32 gcol = (mapping == SymbolOrder::kBinary)
-                             ? col
-                             : as<i32>(from_gray(as<u32>(col)));
-        const i32 grow = (mapping == SymbolOrder::kBinary)
-                             ? row
-                             : as<i32>(from_gray(as<u32>(row)));
+        const i32 gcol = (mapping == SymbolOrder::Binary) ? col : as<i32>(from_gray(as<u32>(col)));
+        const i32 grow = (mapping == SymbolOrder::Binary) ? row : as<i32>(from_gray(as<u32>(row)));
         const f64 in_phase = (2.0 * as<f64>(gcol) - as<f64>(g.ki - 1)) * scale;
         const f64 quad = (as<f64>(g.kq - 1) - 2.0 * as<f64>(grow)) * scale;
         out[i] = c64(in_phase, quad);
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus qam_demod(ArrayRef<c64> samples, i32 order, SymbolOrder mapping, bool unit_power,
-                     MutArrayRef<i32> out) noexcept {
+Error qam_demod(ArrayRef<c64> samples, i32 order, SymbolOrder mapping, bool unit_power,
+                MutArrayRef<i32> out) noexcept {
     if (order < 4 || out.size() < samples.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const QamGrid g = factor_qam_grid(order);
     f64 scale = 1.0;
@@ -229,15 +223,11 @@ CommStatus qam_demod(ArrayRef<c64> samples, i32 order, SymbolOrder mapping, bool
         const f64 quad = samples[i].imag() / scale;
         const i32 gcol = clamp_rounded_i32(0.5 * (in_phase + as<f64>(g.ki - 1)), g.ki - 1);
         const i32 grow = clamp_rounded_i32(0.5 * (as<f64>(g.kq - 1) - quad), g.kq - 1);
-        const i32 col = (mapping == SymbolOrder::kBinary)
-                            ? gcol
-                            : as<i32>(to_gray(as<u32>(gcol)));
-        const i32 row = (mapping == SymbolOrder::kBinary)
-                            ? grow
-                            : as<i32>(to_gray(as<u32>(grow)));
+        const i32 col = (mapping == SymbolOrder::Binary) ? gcol : as<i32>(to_gray(as<u32>(gcol)));
+        const i32 row = (mapping == SymbolOrder::Binary) ? grow : as<i32>(to_gray(as<u32>(grow)));
         out[i] = col * g.kq + row;
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
 f64 modnorm(ArrayRef<c64> ref_constellation, NormMode mode, f64 target_power) noexcept {
@@ -260,7 +250,7 @@ f64 modnorm(ArrayRef<c64> ref_constellation, NormMode mode, f64 target_power) no
     if (scale == 0.0) return 1.0;
     const f64 inv_scale = 1.0 / scale;
 
-    if (mode == NormMode::kAveragePower) {
+    if (mode == NormMode::AveragePower) {
         f64 s = 0.0;
         for (usize i = 0; i < n; ++i) {
             const f64 re = ref_constellation[i].real() * inv_scale;

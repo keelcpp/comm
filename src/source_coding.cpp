@@ -104,7 +104,8 @@ void dpcm_autocorr(ArrayRef<f64> x, i32 ord, MutArrayRef<f64> r) noexcept {
     }
 }
 
-void dpcm_levinson_durbin(ArrayRef<f64> r, i32 ord, MutArrayRef<f64> a, MutArrayRef<f64> prev) noexcept {
+void dpcm_levinson_durbin(ArrayRef<f64> r, i32 ord, MutArrayRef<f64> a,
+                          MutArrayRef<f64> prev) noexcept {
     for (i32 i = 0; i <= ord; ++i) a[as<usize>(i)] = 0.0;
     a[0] = 1.0;
     f64 d = r[0];
@@ -122,361 +123,24 @@ void dpcm_levinson_durbin(ArrayRef<f64> r, i32 ord, MutArrayRef<f64> a, MutArray
     }
 }
 
-} // namespace
+Result<LloydsResult> lloyds_impl(ArrayRef<f64> training, ArrayRef<f64> init_codebook, usize init_k,
+                                 f64 tol, Allocator* alloc) {
+    if (training.empty() || !keel::is_finite(tol)) return ErrorCode::InvalidArgument;
 
-// ============================================================================
-// Huffman Coding
-// ============================================================================
-
-CommStatus huffman_dict(ArrayRef<f64> probs, HuffmanDict& out, Allocator* alloc) {
-    const usize k = probs.size();
-    if (k == 0) return CommStatus::kInvalidArgument;
-
-    f64 sum = 0.0;
-    for (usize i = 0; i < k; ++i) {
-        if (!(probs[i] >= 0.0 && probs[i] <= 1.0)) return CommStatus::kInvalidArgument;
-        sum += probs[i];
-    }
-    if (keel::abs(sum - 1.0) > keel::sqrt(Limits<f64>::kEpsilon)) {
-        return CommStatus::kInvalidArgument;
-    }
-
-    out.offsets = Array<u32>(k + 1u, 0u, alloc);
-    out.bits = Array<u8>(alloc);
-    out.avg_len = 0.0;
-
-    if (k == 1u) {
-        out.offsets[0] = 0u;
-        out.offsets[1] = 1u;
-        out.bits.push_back(0u);
-        out.avg_len = 1.0;
-        return CommStatus::kOk;
-    }
-
-    ArenaTemp scratch = get_scratch(alloc);
-    Array<HuffTreeNode> tree(2u * k - 1u, HuffTreeNode{}, scratch.allocator());
-    Array<HuffHeapNode> heap(scratch.allocator());
-    heap.reserve(k);
-
-    i32 order_seed = 0;
-    for (usize i = 0; i < k; ++i) {
-        heap_push(heap, {probs[i], as<i32>(i), order_seed++});
-    }
-
-    i32 next_id = as<i32>(k);
-    while (heap.size() > 1u) {
-        const HuffHeapNode a = heap_pop(heap);
-        const HuffHeapNode b = heap_pop(heap);
-        tree[as<usize>(a.id)].parent = next_id;
-        tree[as<usize>(a.id)].bit = 0u;
-        tree[as<usize>(b.id)].parent = next_id;
-        tree[as<usize>(b.id)].bit = 1u;
-        heap_push(heap, {a.prob + b.prob, next_id, order_seed++});
-        ++next_id;
-    }
-
-    Array<u8> rev_bits(scratch.allocator());
-    f64 avglen = 0.0;
-    for (usize i = 0; i < k; ++i) {
-        rev_bits.clear();
-        i32 cur = as<i32>(i);
-        while (tree[as<usize>(cur)].parent != -1) {
-            rev_bits.push_back(tree[as<usize>(cur)].bit);
-            cur = tree[as<usize>(cur)].parent;
-        }
-        out.offsets[i] = as<u32>(out.bits.size());
-        for (usize j = rev_bits.size(); j-- > 0;) {
-            out.bits.push_back(rev_bits[j]);
-        }
-        avglen += probs[i] * as<f64>(rev_bits.size());
-    }
-    out.offsets[k] = as<u32>(out.bits.size());
-    out.avg_len = avglen;
-    return CommStatus::kOk;
-}
-
-CommStatus huffman_encode(ArrayRef<usize> sym_indices, ArrayRef<u32> offsets,
-                          ArrayRef<u8> dict_bits, Array<u8>& out_bits, Allocator* alloc) {
-    if (offsets.size() < 2u) return CommStatus::kInvalidArgument;
-    const usize k = offsets.size() - 1u;
-    if (offsets[k] > dict_bits.size()) return CommStatus::kInvalidArgument;
-
-    usize total_bits = 0u;
-    for (usize i = 0; i < sym_indices.size(); ++i) {
-        const usize s = sym_indices[i];
-        if (s >= k || offsets[s + 1u] < offsets[s] || offsets[s + 1u] > dict_bits.size()) {
-            return CommStatus::kInvalidArgument;
-        }
-        const usize len = as<usize>(offsets[s + 1u] - offsets[s]);
-        if (len > Limits<usize>::kMax - total_bits) return CommStatus::kInvalidArgument;
-        total_bits += len;
-    }
-
-    out_bits = Array<u8>(alloc);
-    out_bits.reserve(total_bits);
-    for (usize i = 0; i < sym_indices.size(); ++i) {
-        const usize s = sym_indices[i];
-        for (u32 pos = offsets[s]; pos < offsets[s + 1u]; ++pos) {
-            out_bits.push_back(dict_bits[as<usize>(pos)] & 1u);
-        }
-    }
-    return CommStatus::kOk;
-}
-
-CommStatus huffman_decode(ArrayRef<u8> bits, ArrayRef<u32> offsets, ArrayRef<u8> dict_bits,
-                          Array<usize>& out_sym_indices, Allocator* alloc) {
-    if (offsets.size() < 2u) return CommStatus::kInvalidArgument;
-    const usize k = offsets.size() - 1u;
-    if (offsets[k] > dict_bits.size()) return CommStatus::kInvalidArgument;
-
-    ArenaTemp scratch = get_scratch(alloc);
-    Array<DecodeTrieNode> nodes(scratch.allocator());
-    nodes.push_back(DecodeTrieNode{});
-
-    for (usize s = 0; s < k; ++s) {
-        if (offsets[s + 1u] <= offsets[s] || offsets[s + 1u] > dict_bits.size()) {
-            return CommStatus::kInvalidArgument;
-        }
-        i32 cur = 0;
-        for (u32 pos = offsets[s]; pos < offsets[s + 1u]; ++pos) {
-            const u8 bit = dict_bits[as<usize>(pos)];
-            if (bit != 0u && bit != 1u) return CommStatus::kInvalidArgument;
-            i32 child = (bit == 0u) ? nodes[as<usize>(cur)].left : nodes[as<usize>(cur)].right;
-            if (child < 0) {
-                nodes.push_back(DecodeTrieNode{});
-                child = as<i32>(nodes.size() - 1u);
-                if (bit == 0u) {
-                    nodes[as<usize>(cur)].left = child;
-                } else {
-                    nodes[as<usize>(cur)].right = child;
-                }
-            }
-            cur = child;
-        }
-        nodes[as<usize>(cur)].sym = as<i32>(s);
-    }
-
-    out_sym_indices = Array<usize>(alloc);
-    i32 cur = 0;
-    for (usize i = 0; i < bits.size(); ++i) {
-        const u8 b = bits[i];
-        if (b != 0u && b != 1u) return CommStatus::kInvalidArgument;
-        const i32 next = (b == 0u) ? nodes[as<usize>(cur)].left : nodes[as<usize>(cur)].right;
-        if (next < 0) return CommStatus::kDecodeFailed;
-        cur = next;
-        if (nodes[as<usize>(cur)].sym >= 0) {
-            out_sym_indices.push_back(as<usize>(nodes[as<usize>(cur)].sym));
-            cur = 0;
-        }
-    }
-    if (cur != 0) return CommStatus::kDecodeFailed;
-    return CommStatus::kOk;
-}
-
-// ============================================================================
-// Arithmetic Coding (Sayood adaptive-precision integer implementation)
-// ============================================================================
-
-CommStatus arith_encode(ArrayRef<usize> seq_1based, ArrayRef<u64> counts, Array<u8>& out_bits,
-                        Allocator* alloc) {
-    const usize k = counts.size();
-    if (k == 0) return CommStatus::kInvalidArgument;
-
-    ArenaTemp scratch = get_scratch(alloc);
-    Array<u64> cum(k + 1u, 0ULL, scratch.allocator());
-    for (usize i = 0; i < k; ++i) {
-        if (counts[i] == 0ULL || counts[i] > Limits<u64>::kMax - cum[i]) {
-            return CommStatus::kInvalidArgument;
-        }
-        cum[i + 1u] = cum[i] + counts[i];
-    }
-    const u64 total = cum[k];
-    const i32 n = ceil_log2_u64(total) + 2;
-    // Require n <= 32 so span <= 2^32 and total <= 2^30 => span * total <= 2^62 < 2^64.
-    if (n <= 2 || n > 32) return CommStatus::kInvalidArgument;
-
-    const u64 top_mask = 1ULL << as<u32>(n - 1);
-    u64 dec_low = 0ULL;
-    u64 dec_up = (1ULL << as<u32>(n)) - 1ULL;
-    u64 e3_count = 0ULL;
-
-    out_bits = Array<u8>(alloc);
-    out_bits.reserve(seq_1based.size() * (as<usize>(keel::ceil(keel::log2(as<f64>(k))) + 2.0)) +
-                     as<usize>(n));
-
-    for (usize idx = 0; idx < seq_1based.size(); ++idx) {
-        const usize s = seq_1based[idx];
-        if (s == 0u || s > k) return CommStatus::kInvalidArgument;
-
-        const u64 span = dec_up - dec_low + 1ULL;
-        const u64 low_new = dec_low + (span * cum[s - 1u]) / total;
-        dec_up = dec_low + (span * cum[s]) / total - 1ULL;
-        dec_low = low_new;
-
-        for (;;) {
-            if (bitget(dec_low, n) == bitget(dec_up, n)) {
-                const u64 b = bitget(dec_low, n);
-                out_bits.push_back(as<u8>(b));
-                dec_low = (dec_low << 1);
-                dec_up = (dec_up << 1) + 1ULL;
-                if (e3_count > 0ULL) {
-                    for (u64 i = 0; i < e3_count; ++i) {
-                        out_bits.push_back(as<u8>(b ^ 1ULL));
-                    }
-                    e3_count = 0ULL;
-                }
-                dec_low = mask_n(dec_low, n);
-                dec_up = mask_n(dec_up, n);
-            } else if (bitget(dec_low, n - 1) == 1ULL && bitget(dec_up, n - 1) == 0ULL) {
-                dec_low = mask_n(dec_low << 1, n) ^ top_mask;
-                dec_up = mask_n((dec_up << 1) + 1ULL, n) ^ top_mask;
-                ++e3_count;
-            } else {
-                break;
-            }
-        }
-    }
-
-    Array<u8> bin_low(as<usize>(n), 0u, scratch.allocator());
-    for (i32 i = 0; i < n; ++i) {
-        bin_low[as<usize>(i)] = as<u8>((dec_low >> as<u32>(n - 1 - i)) & 1ULL);
-    }
-    if (e3_count == 0ULL) {
-        for (i32 i = 0; i < n; ++i) out_bits.push_back(bin_low[as<usize>(i)]);
-    } else {
-        const u8 b = bin_low[0];
-        out_bits.push_back(b);
-        for (u64 i = 0; i < e3_count; ++i) out_bits.push_back(as<u8>(b ^ 1u));
-        for (i32 i = 1; i < n; ++i) out_bits.push_back(bin_low[as<usize>(i)]);
-    }
-    return CommStatus::kOk;
-}
-
-CommStatus arith_decode(ArrayRef<u8> code_bits, ArrayRef<u64> counts, usize len,
-                        MutArrayRef<usize> out_seq_1based, Allocator* alloc) {
-    const usize k = counts.size();
-    if (k == 0 || out_seq_1based.size() < len) return CommStatus::kInvalidArgument;
-
-    ArenaTemp scratch = get_scratch(alloc);
-    Array<u64> cum(k + 1u, 0ULL, scratch.allocator());
-    for (usize i = 0; i < k; ++i) {
-        if (counts[i] == 0ULL || counts[i] > Limits<u64>::kMax - cum[i]) {
-            return CommStatus::kInvalidArgument;
-        }
-        cum[i + 1u] = cum[i] + counts[i];
-    }
-    const u64 total = cum[k];
-    const i32 n = ceil_log2_u64(total) + 2;
-    if (n <= 2 || n > 32) return CommStatus::kInvalidArgument;
-    if (len == 0u) return CommStatus::kOk;
-    if (code_bits.size() < as<usize>(n)) {
-        return CommStatus::kInvalidArgument;
-    }
-
-    const u64 top_mask = 1ULL << as<u32>(n - 1);
-    u64 dec_low = 0ULL;
-    u64 dec_up = (1ULL << as<u32>(n)) - 1ULL;
-    u64 dec_tag = 0ULL;
-    for (i32 i = 0; i < n; ++i) {
-        const u8 b = code_bits[as<usize>(i)];
-        if (b != 0u && b != 1u) return CommStatus::kInvalidArgument;
-        dec_tag = (dec_tag << 1) | as<u64>(b);
-    }
-
-    auto pick = [&](u64 value) -> usize {
-        if (value >= cum[k]) return k;
-        for (usize i = k; i >= 1u; --i) {
-            if (cum[i - 1u] <= value && value < cum[i]) return i;
-        }
-        return 1u;
-    };
-
-    usize bit_pos = as<usize>(n);
-    for (usize i = 0; i < len; ++i) {
-        const u64 span = dec_up - dec_low + 1ULL;
-        const u64 dec_tag_new = ((dec_tag - dec_low + 1ULL) * total - 1ULL) / span;
-        const usize ptr = pick(dec_tag_new);
-        out_seq_1based[i] = ptr;
-
-        const u64 low_new = dec_low + (span * cum[ptr - 1u]) / total;
-        dec_up = dec_low + (span * cum[ptr]) / total - 1ULL;
-        dec_low = low_new;
-
-        for (;;) {
-            const bool e1e2 = (bitget(dec_low, n) == bitget(dec_up, n));
-            const bool e3 = (bitget(dec_low, n - 1) == 1ULL && bitget(dec_up, n - 1) == 0ULL);
-            if (!e1e2 && !e3) break;
-            if (bit_pos >= code_bits.size()) break;
-            const u8 cb = code_bits[bit_pos++];
-            if (cb != 0u && cb != 1u) return CommStatus::kInvalidArgument;
-            dec_low = mask_n(dec_low << 1, n);
-            dec_up = mask_n((dec_up << 1) + 1ULL, n);
-            dec_tag = mask_n((dec_tag << 1) + as<u64>(cb), n);
-            if (!e1e2) {
-                dec_low ^= top_mask;
-                dec_up ^= top_mask;
-                dec_tag ^= top_mask;
-            }
-        }
-    }
-    return CommStatus::kOk;
-}
-
-// ============================================================================
-// Scalar Quantization, Lloyd-Max & DPCM
-// ============================================================================
-
-CommStatus quantiz_index(ArrayRef<f64> sig, ArrayRef<f64> partition,
-                         MutArrayRef<usize> out_idx) noexcept {
-    if (out_idx.size() < sig.size()) return CommStatus::kInvalidArgument;
-    const usize m = partition.size();
-    for (usize i = 0; i < sig.size(); ++i) {
-        const f64 xi = sig[i];
-        usize cnt = 0u;
-        while (cnt < m && partition[cnt] < xi) ++cnt;
-        out_idx[i] = cnt;
-    }
-    return CommStatus::kOk;
-}
-
-CommStatus quantiz(ArrayRef<f64> sig, ArrayRef<f64> partition, ArrayRef<f64> codebook,
-                   MutArrayRef<usize> out_idx, MutArrayRef<f64> out_quant,
-                   f64& out_distor) noexcept {
-    if (codebook.size() != partition.size() + 1u || out_idx.size() < sig.size() ||
-        out_quant.size() < sig.size()) {
-        return CommStatus::kInvalidArgument;
-    }
-    const CommStatus st = quantiz_index(sig, partition, out_idx);
-    if (st != CommStatus::kOk) return st;
-    f64 sse = 0.0;
-    for (usize i = 0; i < sig.size(); ++i) {
-        const f64 cv = codebook[out_idx[i]];
-        out_quant[i] = cv;
-        const f64 d = sig[i] - cv;
-        sse += d * d;
-    }
-    out_distor = sig.empty() ? 0.0 : (sse / as<f64>(sig.size()));
-    return CommStatus::kOk;
-}
-
-CommStatus lloyds(ArrayRef<f64> training, ArrayRef<f64> init_codebook, usize init_k, f64 tol,
-                  LloydsResult& out, Allocator* alloc) {
-    if (training.empty() || !keel::is_finite(tol)) return CommStatus::kInvalidArgument;
-
-    if (!keel::is_finite(training[0])) return CommStatus::kInvalidArgument;
+    if (!keel::is_finite(training[0])) return ErrorCode::InvalidArgument;
     f64 min_train = training[0];
     f64 max_train = training[0];
     for (usize i = 1; i < training.size(); ++i) {
-        if (!keel::is_finite(training[i])) return CommStatus::kInvalidArgument;
+        if (!keel::is_finite(training[i])) return ErrorCode::InvalidArgument;
         if (training[i] < min_train) min_train = training[i];
         if (training[i] > max_train) max_train = training[i];
     }
-    if (max_train <= min_train) return CommStatus::kInvalidArgument;
+    if (max_train <= min_train) return ErrorCode::InvalidArgument;
 
     Array<f64> codebook(alloc);
     if (!init_codebook.empty()) {
         for (usize i = 0; i < init_codebook.size(); ++i) {
-            if (!keel::is_finite(init_codebook[i])) return CommStatus::kInvalidArgument;
+            if (!keel::is_finite(init_codebook[i])) return ErrorCode::InvalidArgument;
         }
         codebook = Array<f64>::from(init_codebook, alloc);
         keel::sort(codebook.as_mut_ref());
@@ -487,7 +151,7 @@ CommStatus lloyds(ArrayRef<f64> training, ArrayRef<f64> init_codebook, usize ini
             codebook[i] = min_train + step * 0.5 + step * as<f64>(i);
         }
     } else {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
 
     const usize k = codebook.size();
@@ -560,7 +224,8 @@ CommStatus lloyds(ArrayRef<f64> training, ArrayRef<f64> init_codebook, usize ini
                         ++c;
                     }
                 }
-                codebook[i] = (c > 0u) ? (s / as<f64>(c)) : (0.5 * (max_train + partition[i - 1u]));
+                codebook[i] =
+                    (c > 0u) ? (s / as<f64>(c)) : (0.5 * (max_train + partition[i - 1u]));
             } else {
                 f64 s = 0.0;
                 usize c = 0u;
@@ -581,19 +246,408 @@ CommStatus lloyds(ArrayRef<f64> training, ArrayRef<f64> init_codebook, usize ini
         rel_distor = (distor > ter_cond2) ? (keel::abs(distor - last_distor) / distor) : distor;
     }
 
-    out.partition = keel::move(partition);
-    out.codebook = keel::move(codebook);
-    out.distortion = distor;
-    out.rel_distortion = rel_distor;
-    return CommStatus::kOk;
+    LloydsResult out{keel::move(partition), keel::move(codebook), distor, rel_distor};
+    return out;
 }
 
-CommStatus dpcm_encode(ArrayRef<f64> sig, ArrayRef<f64> codebook, ArrayRef<f64> partition,
-                       ArrayRef<f64> predictor, MutArrayRef<usize> out_idx,
-                       MutArrayRef<f64> out_qerr, Allocator* alloc) {
+Result<DpcmOptResult> dpcm_opt_impl(ArrayRef<f64> training, i32 order, ArrayRef<f64> init_codebook,
+                                    usize init_k, Allocator* alloc) {
+    if (order < 1 || training.size() < as<usize>(order) + 3u) {
+        return ErrorCode::InvalidArgument;
+    }
+    for (usize i = 0; i < training.size(); ++i) {
+        if (!keel::is_finite(training[i])) return ErrorCode::InvalidArgument;
+    }
+    ArenaTemp scratch = get_scratch(alloc);
+    const usize ord_u = as<usize>(order);
+    Array<f64> r(ord_u + 1u, 0.0, scratch.allocator());
+    Array<f64> a(ord_u + 1u, 0.0, scratch.allocator());
+    Array<f64> prev(ord_u + 1u, 0.0, scratch.allocator());
+
+    dpcm_autocorr(training, order, r.as_mut_ref());
+    dpcm_levinson_durbin(r.as_ref(), order, a.as_mut_ref(), prev.as_mut_ref());
+
+    DpcmOptResult out{Array<f64>(ord_u + 1u, 0.0, alloc), Array<f64>(alloc), Array<f64>(alloc)};
+    out.predictor[0] = 0.0;
+    for (usize k = 1u; k <= ord_u; ++k) out.predictor[k] = -a[k];
+
+    if (init_codebook.empty() && init_k == 0u) {
+        return out;
+    }
+
+    const usize res_len = training.size() - ord_u;
+    Array<f64> residual(res_len, 0.0, scratch.allocator());
+    for (usize i = ord_u; i < training.size(); ++i) {
+        f64 pred = 0.0;
+        for (usize k = 1u; k <= ord_u; ++k) {
+            pred += out.predictor[k] * training[i - k];
+        }
+        residual[i - ord_u] = training[i] - pred;
+    }
+
+    KEEL_TRY_ASSIGN(LloydsResult ll,
+                    lloyds_impl(residual.as_ref(), init_codebook, init_k, 1e-7, alloc));
+    out.partition = keel::move(ll.partition);
+    out.codebook = keel::move(ll.codebook);
+    return out;
+}
+
+} // namespace
+
+// ============================================================================
+// Huffman Coding
+// ============================================================================
+
+Result<HuffmanDict> huffman_dict(ArrayRef<f64> probs, Allocator* alloc) {
+    const usize k = probs.size();
+    if (k == 0) return ErrorCode::InvalidArgument;
+
+    f64 sum = 0.0;
+    for (usize i = 0; i < k; ++i) {
+        if (!(probs[i] >= 0.0 && probs[i] <= 1.0)) return ErrorCode::InvalidArgument;
+        sum += probs[i];
+    }
+    if (keel::abs(sum - 1.0) > keel::sqrt(Limits<f64>::kEpsilon)) {
+        return ErrorCode::InvalidArgument;
+    }
+
+    HuffmanDict out{Array<u32>(k + 1u, 0u, alloc), Array<u8>(alloc), 0.0};
+
+    if (k == 1u) {
+        out.offsets[0] = 0u;
+        out.offsets[1] = 1u;
+        out.bits.push_back(0u);
+        out.avg_len = 1.0;
+        return out;
+    }
+
+    ArenaTemp scratch = get_scratch(alloc);
+    Array<HuffTreeNode> tree(2u * k - 1u, HuffTreeNode{}, scratch.allocator());
+    Array<HuffHeapNode> heap(scratch.allocator());
+    heap.reserve(k);
+
+    i32 order_seed = 0;
+    for (usize i = 0; i < k; ++i) {
+        heap_push(heap, {probs[i], as<i32>(i), order_seed++});
+    }
+
+    i32 next_id = as<i32>(k);
+    while (heap.size() > 1u) {
+        const HuffHeapNode a = heap_pop(heap);
+        const HuffHeapNode b = heap_pop(heap);
+        tree[as<usize>(a.id)].parent = next_id;
+        tree[as<usize>(a.id)].bit = 0u;
+        tree[as<usize>(b.id)].parent = next_id;
+        tree[as<usize>(b.id)].bit = 1u;
+        heap_push(heap, {a.prob + b.prob, next_id, order_seed++});
+        ++next_id;
+    }
+
+    Array<u8> rev_bits(scratch.allocator());
+    f64 avglen = 0.0;
+    for (usize i = 0; i < k; ++i) {
+        rev_bits.clear();
+        i32 cur = as<i32>(i);
+        while (tree[as<usize>(cur)].parent != -1) {
+            rev_bits.push_back(tree[as<usize>(cur)].bit);
+            cur = tree[as<usize>(cur)].parent;
+        }
+        out.offsets[i] = as<u32>(out.bits.size());
+        for (usize j = rev_bits.size(); j-- > 0;) {
+            out.bits.push_back(rev_bits[j]);
+        }
+        avglen += probs[i] * as<f64>(rev_bits.size());
+    }
+    out.offsets[k] = as<u32>(out.bits.size());
+    out.avg_len = avglen;
+    return out;
+}
+
+Result<Array<u8>> huffman_encode(ArrayRef<usize> sym_indices, const HuffmanDict& dict,
+                                 Allocator* alloc) {
+    return huffman_encode(sym_indices, dict.offsets.as_ref(), dict.bits.as_ref(), alloc);
+}
+
+Result<Array<u8>> huffman_encode(ArrayRef<usize> sym_indices, ArrayRef<u32> offsets,
+                                 ByteRef dict_bits, Allocator* alloc) {
+    if (offsets.size() < 2u) return ErrorCode::InvalidArgument;
+    const usize k = offsets.size() - 1u;
+    if (offsets[k] > dict_bits.size()) return ErrorCode::InvalidArgument;
+
+    usize total_bits = 0u;
+    for (usize i = 0; i < sym_indices.size(); ++i) {
+        const usize s = sym_indices[i];
+        if (s >= k || offsets[s + 1u] < offsets[s] || offsets[s + 1u] > dict_bits.size()) {
+            return ErrorCode::InvalidArgument;
+        }
+        const usize len = as<usize>(offsets[s + 1u] - offsets[s]);
+        if (len > Limits<usize>::kMax - total_bits) return ErrorCode::Overflow;
+        total_bits += len;
+    }
+
+    Array<u8> out_bits(alloc);
+    out_bits.reserve(total_bits);
+    for (usize i = 0; i < sym_indices.size(); ++i) {
+        const usize s = sym_indices[i];
+        for (u32 pos = offsets[s]; pos < offsets[s + 1u]; ++pos) {
+            out_bits.push_back(dict_bits[as<usize>(pos)] & 1u);
+        }
+    }
+    return out_bits;
+}
+
+Result<Array<usize>> huffman_decode(ByteRef bits, const HuffmanDict& dict, Allocator* alloc) {
+    return huffman_decode(bits, dict.offsets.as_ref(), dict.bits.as_ref(), alloc);
+}
+
+Result<Array<usize>> huffman_decode(ByteRef bits, ArrayRef<u32> offsets, ByteRef dict_bits,
+                                    Allocator* alloc) {
+    if (offsets.size() < 2u) return ErrorCode::InvalidArgument;
+    const usize k = offsets.size() - 1u;
+    if (offsets[k] > dict_bits.size()) return ErrorCode::InvalidArgument;
+
+    ArenaTemp scratch = get_scratch(alloc);
+    Array<DecodeTrieNode> nodes(scratch.allocator());
+    nodes.push_back(DecodeTrieNode{});
+
+    for (usize s = 0; s < k; ++s) {
+        if (offsets[s + 1u] <= offsets[s] || offsets[s + 1u] > dict_bits.size()) {
+            return ErrorCode::InvalidArgument;
+        }
+        i32 cur = 0;
+        for (u32 pos = offsets[s]; pos < offsets[s + 1u]; ++pos) {
+            const u8 bit = dict_bits[as<usize>(pos)];
+            if (bit != 0u && bit != 1u) return ErrorCode::InvalidArgument;
+            i32 child = (bit == 0u) ? nodes[as<usize>(cur)].left : nodes[as<usize>(cur)].right;
+            if (child < 0) {
+                nodes.push_back(DecodeTrieNode{});
+                child = as<i32>(nodes.size() - 1u);
+                if (bit == 0u) {
+                    nodes[as<usize>(cur)].left = child;
+                } else {
+                    nodes[as<usize>(cur)].right = child;
+                }
+            }
+            cur = child;
+        }
+        nodes[as<usize>(cur)].sym = as<i32>(s);
+    }
+
+    Array<usize> out_sym_indices(alloc);
+    i32 cur = 0;
+    for (usize i = 0; i < bits.size(); ++i) {
+        const u8 b = bits[i];
+        if (b != 0u && b != 1u) return ErrorCode::InvalidArgument;
+        const i32 next = (b == 0u) ? nodes[as<usize>(cur)].left : nodes[as<usize>(cur)].right;
+        if (next < 0) return ErrorCode::InvalidData;
+        cur = next;
+        if (nodes[as<usize>(cur)].sym >= 0) {
+            out_sym_indices.push_back(as<usize>(nodes[as<usize>(cur)].sym));
+            cur = 0;
+        }
+    }
+    if (cur != 0) return ErrorCode::InvalidData;
+    return out_sym_indices;
+}
+
+// ============================================================================
+// Arithmetic Coding (0-based symbol indices `seq[i] in [0, counts.size() - 1]`)
+// ============================================================================
+
+Result<Array<u8>> arith_encode(ArrayRef<usize> seq, ArrayRef<u64> counts, Allocator* alloc) {
+    const usize k = counts.size();
+    if (k == 0) return ErrorCode::InvalidArgument;
+
+    ArenaTemp scratch = get_scratch(alloc);
+    Array<u64> cum(k + 1u, 0ULL, scratch.allocator());
+    for (usize i = 0; i < k; ++i) {
+        if (counts[i] == 0ULL || counts[i] > Limits<u64>::kMax - cum[i]) {
+            return ErrorCode::InvalidArgument;
+        }
+        cum[i + 1u] = cum[i] + counts[i];
+    }
+    const u64 total = cum[k];
+    const i32 n = ceil_log2_u64(total) + 2;
+    if (n <= 2 || n > 32) return ErrorCode::InvalidArgument;
+
+    const u64 top_mask = 1ULL << as<u32>(n - 1);
+    u64 dec_low = 0ULL;
+    u64 dec_up = (1ULL << as<u32>(n)) - 1ULL;
+    u64 e3_count = 0ULL;
+
+    Array<u8> out_bits(alloc);
+    out_bits.reserve(seq.size() * (as<usize>(keel::ceil(keel::log2(as<f64>(k))) + 2.0)) +
+                     as<usize>(n));
+
+    for (usize idx = 0; idx < seq.size(); ++idx) {
+        const usize s = seq[idx];
+        if (s >= k) return ErrorCode::InvalidArgument;
+
+        const u64 span = dec_up - dec_low + 1ULL;
+        const u64 low_new = dec_low + (span * cum[s]) / total;
+        dec_up = dec_low + (span * cum[s + 1u]) / total - 1ULL;
+        dec_low = low_new;
+
+        for (;;) {
+            if (bitget(dec_low, n) == bitget(dec_up, n)) {
+                const u64 b = bitget(dec_low, n);
+                out_bits.push_back(as<u8>(b));
+                dec_low = (dec_low << 1);
+                dec_up = (dec_up << 1) + 1ULL;
+                if (e3_count > 0ULL) {
+                    for (u64 i = 0; i < e3_count; ++i) {
+                        out_bits.push_back(as<u8>(b ^ 1ULL));
+                    }
+                    e3_count = 0ULL;
+                }
+                dec_low = mask_n(dec_low, n);
+                dec_up = mask_n(dec_up, n);
+            } else if (bitget(dec_low, n - 1) == 1ULL && bitget(dec_up, n - 1) == 0ULL) {
+                dec_low = mask_n(dec_low << 1, n) ^ top_mask;
+                dec_up = mask_n((dec_up << 1) + 1ULL, n) ^ top_mask;
+                ++e3_count;
+            } else {
+                break;
+            }
+        }
+    }
+
+    Array<u8> bin_low(as<usize>(n), 0u, scratch.allocator());
+    for (i32 i = 0; i < n; ++i) {
+        bin_low[as<usize>(i)] = as<u8>((dec_low >> as<u32>(n - 1 - i)) & 1ULL);
+    }
+    if (e3_count == 0ULL) {
+        for (i32 i = 0; i < n; ++i) out_bits.push_back(bin_low[as<usize>(i)]);
+    } else {
+        const u8 b = bin_low[0];
+        out_bits.push_back(b);
+        for (u64 i = 0; i < e3_count; ++i) out_bits.push_back(as<u8>(b ^ 1u));
+        for (i32 i = 1; i < n; ++i) out_bits.push_back(bin_low[as<usize>(i)]);
+    }
+    return out_bits;
+}
+
+Error arith_decode(ByteRef code_bits, ArrayRef<u64> counts, usize len, MutArrayRef<usize> out_seq,
+                   Allocator* alloc) {
+    const usize k = counts.size();
+    if (k == 0 || out_seq.size() < len) return ErrorCode::InvalidArgument;
+
+    ArenaTemp scratch = get_scratch(alloc);
+    Array<u64> cum(k + 1u, 0ULL, scratch.allocator());
+    for (usize i = 0; i < k; ++i) {
+        if (counts[i] == 0ULL || counts[i] > Limits<u64>::kMax - cum[i]) {
+            return ErrorCode::InvalidArgument;
+        }
+        cum[i + 1u] = cum[i] + counts[i];
+    }
+    const u64 total = cum[k];
+    const i32 n = ceil_log2_u64(total) + 2;
+    if (n <= 2 || n > 32) return ErrorCode::InvalidArgument;
+    if (len == 0u) return Error::ok();
+    if (code_bits.size() < as<usize>(n)) {
+        return ErrorCode::InvalidArgument;
+    }
+
+    const u64 top_mask = 1ULL << as<u32>(n - 1);
+    u64 dec_low = 0ULL;
+    u64 dec_up = (1ULL << as<u32>(n)) - 1ULL;
+    u64 dec_tag = 0ULL;
+    for (i32 i = 0; i < n; ++i) {
+        const u8 b = code_bits[as<usize>(i)];
+        if (b != 0u && b != 1u) return ErrorCode::InvalidArgument;
+        dec_tag = (dec_tag << 1) | as<u64>(b);
+    }
+
+    auto pick = [&](u64 value) -> usize {
+        if (value >= cum[k]) return k - 1u;
+        for (usize i = k; i >= 1u; --i) {
+            const usize s = i - 1u;
+            if (cum[s] <= value && value < cum[s + 1u]) return s;
+        }
+        return 0u;
+    };
+
+    usize bit_pos = as<usize>(n);
+    for (usize i = 0; i < len; ++i) {
+        const u64 span = dec_up - dec_low + 1ULL;
+        const u64 dec_tag_new = ((dec_tag - dec_low + 1ULL) * total - 1ULL) / span;
+        const usize s = pick(dec_tag_new);
+        out_seq[i] = s;
+
+        const u64 low_new = dec_low + (span * cum[s]) / total;
+        dec_up = dec_low + (span * cum[s + 1u]) / total - 1ULL;
+        dec_low = low_new;
+
+        for (;;) {
+            const bool e1e2 = (bitget(dec_low, n) == bitget(dec_up, n));
+            const bool e3 = (bitget(dec_low, n - 1) == 1ULL && bitget(dec_up, n - 1) == 0ULL);
+            if (!e1e2 && !e3) break;
+            if (bit_pos >= code_bits.size()) break;
+            const u8 cb = code_bits[bit_pos++];
+            if (cb != 0u && cb != 1u) return ErrorCode::InvalidArgument;
+            dec_low = mask_n(dec_low << 1, n);
+            dec_up = mask_n((dec_up << 1) + 1ULL, n);
+            dec_tag = mask_n((dec_tag << 1) + as<u64>(cb), n);
+            if (!e1e2) {
+                dec_low ^= top_mask;
+                dec_up ^= top_mask;
+                dec_tag ^= top_mask;
+            }
+        }
+    }
+    return Error::ok();
+}
+
+// ============================================================================
+// Scalar Quantization, Lloyd-Max & DPCM
+// ============================================================================
+
+Error quantiz_index(ArrayRef<f64> sig, ArrayRef<f64> partition, MutArrayRef<usize> out_idx) noexcept {
+    if (out_idx.size() < sig.size()) return ErrorCode::InvalidArgument;
+    const usize m = partition.size();
+    for (usize i = 0; i < sig.size(); ++i) {
+        const f64 xi = sig[i];
+        usize cnt = 0u;
+        while (cnt < m && partition[cnt] < xi) ++cnt;
+        out_idx[i] = cnt;
+    }
+    return Error::ok();
+}
+
+Result<f64> quantiz(ArrayRef<f64> sig, ArrayRef<f64> partition, ArrayRef<f64> codebook,
+                    MutArrayRef<usize> out_idx, MutArrayRef<f64> out_quant) noexcept {
+    if (codebook.size() != partition.size() + 1u || out_idx.size() < sig.size() ||
+        out_quant.size() < sig.size()) {
+        return ErrorCode::InvalidArgument;
+    }
+    KEEL_TRY(quantiz_index(sig, partition, out_idx));
+    f64 sse = 0.0;
+    for (usize i = 0; i < sig.size(); ++i) {
+        const f64 cv = codebook[out_idx[i]];
+        out_quant[i] = cv;
+        const f64 d = sig[i] - cv;
+        sse += d * d;
+    }
+    return sig.empty() ? 0.0 : (sse / as<f64>(sig.size()));
+}
+
+Result<LloydsResult> lloyds(ArrayRef<f64> training, ArrayRef<f64> init_codebook, f64 tol,
+                            Allocator* alloc) {
+    if (init_codebook.empty()) return ErrorCode::InvalidArgument;
+    return lloyds_impl(training, init_codebook, 0, tol, alloc);
+}
+
+Result<LloydsResult> lloyds(ArrayRef<f64> training, usize init_k, f64 tol, Allocator* alloc) {
+    if (init_k == 0u) return ErrorCode::InvalidArgument;
+    return lloyds_impl(training, ArrayRef<f64>{}, init_k, tol, alloc);
+}
+
+Error dpcm_encode(ArrayRef<f64> sig, ArrayRef<f64> codebook, ArrayRef<f64> partition,
+                  ArrayRef<f64> predictor, MutArrayRef<usize> out_idx, MutArrayRef<f64> out_qerr,
+                  Allocator* alloc) {
     if (codebook.size() != partition.size() + 1u || predictor.size() < 2u ||
         out_idx.size() < sig.size() || out_qerr.size() < sig.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const usize m = predictor.size() - 1u;
     ArenaTemp scratch = get_scratch(alloc);
@@ -612,17 +666,17 @@ CommStatus dpcm_encode(ArrayRef<f64> sig, ArrayRef<f64> codebook, ArrayRef<f64> 
         for (usize k = m; k-- > 1u;) state[k] = state[k - 1u];
         if (m > 0u) state[0] = recon;
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus dpcm_decode(ArrayRef<usize> idx, ArrayRef<f64> codebook, ArrayRef<f64> predictor,
-                       MutArrayRef<f64> out_sig, MutArrayRef<f64> out_qerr, Allocator* alloc) {
+Error dpcm_decode(ArrayRef<usize> idx, ArrayRef<f64> codebook, ArrayRef<f64> predictor,
+                  MutArrayRef<f64> out_sig, MutArrayRef<f64> out_qerr, Allocator* alloc) {
     if (predictor.size() < 2u || out_sig.size() < idx.size() || out_qerr.size() < idx.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const usize k_len = codebook.size();
     for (usize i = 0; i < idx.size(); ++i) {
-        if (idx[i] >= k_len) return CommStatus::kInvalidArgument;
+        if (idx[i] >= k_len) return ErrorCode::InvalidArgument;
         out_qerr[i] = codebook[idx[i]];
     }
     const usize m = predictor.size() - 1u;
@@ -637,52 +691,22 @@ CommStatus dpcm_decode(ArrayRef<usize> idx, ArrayRef<f64> codebook, ArrayRef<f64
         for (usize k = m; k-- > 1u;) state[k] = state[k - 1u];
         if (m > 0u) state[0] = s;
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus dpcm_opt(ArrayRef<f64> training, i32 order, ArrayRef<f64> init_codebook, usize init_k,
-                    DpcmOptResult& out, Allocator* alloc) {
-    if (order < 1 || training.size() < as<usize>(order) + 3u) {
-        return CommStatus::kInvalidArgument;
-    }
-    for (usize i = 0; i < training.size(); ++i) {
-        if (!keel::is_finite(training[i])) return CommStatus::kInvalidArgument;
-    }
-    ArenaTemp scratch = get_scratch(alloc);
-    const usize ord_u = as<usize>(order);
-    Array<f64> r(ord_u + 1u, 0.0, scratch.allocator());
-    Array<f64> a(ord_u + 1u, 0.0, scratch.allocator());
-    Array<f64> prev(ord_u + 1u, 0.0, scratch.allocator());
+Result<DpcmOptResult> dpcm_opt(ArrayRef<f64> training, i32 order, Allocator* alloc) {
+    return dpcm_opt_impl(training, order, ArrayRef<f64>{}, 0, alloc);
+}
 
-    dpcm_autocorr(training, order, r.as_mut_ref());
-    dpcm_levinson_durbin(r.as_ref(), order, a.as_mut_ref(), prev.as_mut_ref());
+Result<DpcmOptResult> dpcm_opt(ArrayRef<f64> training, i32 order, usize init_k, Allocator* alloc) {
+    if (init_k == 0u) return ErrorCode::InvalidArgument;
+    return dpcm_opt_impl(training, order, ArrayRef<f64>{}, init_k, alloc);
+}
 
-    out.predictor = Array<f64>(ord_u + 1u, 0.0, alloc);
-    out.predictor[0] = 0.0;
-    for (usize k = 1u; k <= ord_u; ++k) out.predictor[k] = -a[k];
-    out.partition = Array<f64>(alloc);
-    out.codebook = Array<f64>(alloc);
-
-    if (init_codebook.empty() && init_k == 0u) {
-        return CommStatus::kOk;
-    }
-
-    const usize res_len = training.size() - ord_u;
-    Array<f64> residual(res_len, 0.0, scratch.allocator());
-    for (usize i = ord_u; i < training.size(); ++i) {
-        f64 pred = 0.0;
-        for (usize k = 1u; k <= ord_u; ++k) {
-            pred += out.predictor[k] * training[i - k];
-        }
-        residual[i - ord_u] = training[i] - pred;
-    }
-
-    LloydsResult ll;
-    const CommStatus st = lloyds(residual.as_ref(), init_codebook, init_k, 1e-7, ll, alloc);
-    if (st != CommStatus::kOk) return st;
-    out.partition = keel::move(ll.partition);
-    out.codebook = keel::move(ll.codebook);
-    return CommStatus::kOk;
+Result<DpcmOptResult> dpcm_opt(ArrayRef<f64> training, i32 order, ArrayRef<f64> init_codebook,
+                               Allocator* alloc) {
+    if (init_codebook.empty()) return ErrorCode::InvalidArgument;
+    return dpcm_opt_impl(training, order, init_codebook, 0, alloc);
 }
 
 } // namespace keel::comm

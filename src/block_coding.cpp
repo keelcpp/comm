@@ -8,18 +8,18 @@ namespace keel::comm {
 
 namespace {
 
-inline u8 col_bit(ArrayRef<u8> mat, usize rows, usize r, usize c) noexcept {
+inline u8 col_bit(const u8* mat, usize rows, usize r, usize c) noexcept {
     return (mat[c * rows + r] != 0u) ? 1u : 0u;
 }
 
-inline i32 poly_deg(ArrayRef<u8> a) noexcept {
+inline i32 poly_deg(ByteRef a) noexcept {
     for (i32 i = as<i32>(a.size()) - 1; i >= 0; --i) {
         if ((a[as<usize>(i)] & 1u) != 0u) return i;
     }
     return -1;
 }
 
-Array<u8> poly_mod(ArrayRef<u8> a_in, ArrayRef<u8> b, Allocator* alloc) {
+Array<u8> poly_mod(ByteRef a_in, ByteRef b, Allocator* alloc) {
     Array<u8> a = Array<u8>::from(a_in, alloc);
     const i32 db = poly_deg(b);
     for (usize i = 0; i < a.size(); ++i) a[i] &= 1u;
@@ -37,7 +37,7 @@ struct PolyQr {
     Array<u8> r;
 };
 
-PolyQr poly_div_mod(ArrayRef<u8> a_in, ArrayRef<u8> b, Allocator* alloc) {
+PolyQr poly_div_mod(ByteRef a_in, ByteRef b, Allocator* alloc) {
     Array<u8> a = Array<u8>::from(a_in, alloc);
     const i32 db = poly_deg(b);
     for (usize i = 0; i < a.size(); ++i) a[i] &= 1u;
@@ -53,7 +53,7 @@ PolyQr poly_div_mod(ArrayRef<u8> a_in, ArrayRef<u8> b, Allocator* alloc) {
     return {keel::move(q), keel::move(a)};
 }
 
-Array<u8> shift_matrix_col_major(ArrayRef<u8> row_in, usize rows, usize n, Allocator* alloc) {
+Array<u8> shift_matrix_col_major(ByteRef row_in, usize rows, usize n, Allocator* alloc) {
     Array<u8> row = Array<u8>::from(row_in, alloc);
     Array<u8> out(rows * n, 0u, alloc);
     for (usize r = 0; r < rows; ++r) {
@@ -86,36 +86,46 @@ bool next_combination(MutArrayRef<usize> c, usize n) noexcept {
 
 u64 default_prim_poly(i32 m) noexcept {
     switch (m) {
-        case 2: return 0x7ULL;
-        case 3: return 0xBULL;
-        case 4: return 0x13ULL;
-        case 5: return 0x25ULL;
-        case 6: return 0x43ULL;
-        case 7: return 0x89ULL;
-        case 8: return 0x11DULL;
-        case 9: return 0x211ULL;
-        case 10: return 0x409ULL;
-        case 11: return 0x805ULL;
-        case 12: return 0x1053ULL;
-        case 13: return 0x201BULL;
-        case 14: return 0x4443ULL;
-        case 15: return 0x8003ULL;
-        case 16: return 0x1100BULL;
-        default: return 0ULL;
+    case 2: return 0x7ULL;
+    case 3: return 0xBULL;
+    case 4: return 0x13ULL;
+    case 5: return 0x25ULL;
+    case 6: return 0x43ULL;
+    case 7: return 0x89ULL;
+    case 8: return 0x11DULL;
+    case 9: return 0x211ULL;
+    case 10: return 0x409ULL;
+    case 11: return 0x805ULL;
+    case 12: return 0x1053ULL;
+    case 13: return 0x201BULL;
+    case 14: return 0x4443ULL;
+    case 15: return 0x8003ULL;
+    case 16: return 0x1100BULL;
+    default: return 0ULL;
     }
 }
 
-CommStatus gen2par(ArrayRef<u8> mat_col_major, usize rows, usize cols, Array<u8>& out_col_major,
-                   Allocator* alloc) {
-    if (rows == 0 || cols == 0 || rows >= cols || mat_col_major.size() / cols < rows) {
-        return CommStatus::kInvalidArgument;
+Error gen2par(MatRef<u8> mat, MutMatRef<u8> out) noexcept {
+    if (mat.empty()) {
+        return ErrorCode::InvalidArgument;
+    }
+    const usize rows = mat.rows();
+    const usize cols = mat.cols();
+    if (rows == 0 || cols == 0 || rows >= cols) {
+        return ErrorCode::InvalidArgument;
     }
     const usize pcols = cols - rows;
+    if (out.rows() != pcols || out.cols() != cols) {
+        return ErrorCode::InvalidArgument;
+    }
+
+    const u8* m_ptr = mat.data();
+    u8* out_ptr = out.data();
 
     bool last_is_i = true;
     for (usize i = 0; i < rows && last_is_i; ++i) {
         for (usize t = 0; t < rows; ++t) {
-            if (col_bit(mat_col_major, rows, i, pcols + t) != (i == t ? 1u : 0u)) {
+            if (col_bit(m_ptr, rows, i, pcols + t) != (i == t ? 1u : 0u)) {
                 last_is_i = false;
                 break;
             }
@@ -125,7 +135,7 @@ CommStatus gen2par(ArrayRef<u8> mat_col_major, usize rows, usize cols, Array<u8>
     bool first_is_i = true;
     for (usize i = 0; i < rows && first_is_i; ++i) {
         for (usize t = 0; t < rows; ++t) {
-            if (col_bit(mat_col_major, rows, i, t) != (i == t ? 1u : 0u)) {
+            if (col_bit(m_ptr, rows, i, t) != (i == t ? 1u : 0u)) {
                 first_is_i = false;
                 break;
             }
@@ -133,47 +143,48 @@ CommStatus gen2par(ArrayRef<u8> mat_col_major, usize rows, usize cols, Array<u8>
     }
 
     if (!last_is_i && !first_is_i) {
-        return CommStatus::kNotSystematic;
+        return ErrorCode::InvalidArgument;
     }
 
-    out_col_major = Array<u8>(pcols * cols, 0u, alloc);
+    for (usize i = 0; i < pcols * cols; ++i) out_ptr[i] = 0u;
+
     if (last_is_i) {
         for (usize i = 0; i < pcols; ++i) {
             for (usize j = 0; j < pcols; ++j) {
-                out_col_major[j * pcols + i] = (i == j) ? 1u : 0u;
+                out_ptr[j * pcols + i] = (i == j) ? 1u : 0u;
             }
             for (usize t = 0; t < rows; ++t) {
-                out_col_major[(pcols + t) * pcols + i] = col_bit(mat_col_major, rows, t, i);
+                out_ptr[(pcols + t) * pcols + i] = col_bit(m_ptr, rows, t, i);
             }
         }
     } else {
         for (usize i = 0; i < pcols; ++i) {
             for (usize t = 0; t < rows; ++t) {
-                out_col_major[t * pcols + i] = col_bit(mat_col_major, rows, t, rows + i);
+                out_ptr[t * pcols + i] = col_bit(m_ptr, rows, t, rows + i);
             }
             for (usize j = 0; j < pcols; ++j) {
-                out_col_major[(rows + j) * pcols + i] = (i == j) ? 1u : 0u;
+                out_ptr[(rows + j) * pcols + i] = (i == j) ? 1u : 0u;
             }
         }
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus hammgen(i32 m, u64 prim_mask, BlockCodeMatrices& out, Allocator* alloc) {
+Result<BlockCodeMatrices> hammgen(i32 m, u64 prim_mask, Allocator* alloc) {
     if (m < 2 || m > 24) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const u64 pmask = (prim_mask == 0ULL) ? default_prim_poly(m) : prim_mask;
     if (pmask == 0ULL || (pmask & 1ULL) == 0ULL || (pmask & (1ULL << as<u32>(m))) == 0ULL ||
         (pmask >> as<u32>(m + 1)) != 0ULL) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
 
     const usize mu = as<usize>(m);
     const usize n = (usize{1} << mu) - 1u;
     const usize k = n - mu;
 
-    out.h = Array<u8>(mu * n, 0u, alloc);
+    BlockCodeMatrices out{Array<u8>(mu * n, 0u, alloc), Array<u8>(k * n, 0u, alloc), n, k};
     const u64 top_bit = 1ULL << m;
     u64 r = 1ULL;
     for (usize i = 0; i < n; ++i) {
@@ -184,35 +195,30 @@ CommStatus hammgen(i32 m, u64 prim_mask, BlockCodeMatrices& out, Allocator* allo
         if ((r & top_bit) != 0ULL) r ^= pmask;
     }
 
-    const CommStatus st = gen2par(out.h.as_ref(), mu, n, out.g, alloc);
-    if (st != CommStatus::kOk) return st;
-    out.n = n;
-    out.k = k;
-    return CommStatus::kOk;
+    KEEL_TRY(gen2par(MatRef<u8>(out.h.as_ref(), mu, n), MutMatRef<u8>(out.g.as_mut_ref(), k, n)));
+    return out;
 }
 
-CommStatus cyclpoly(i32 n, i32 k, CyclPolyMode mode, CyclPolyResult& out, Allocator* alloc) {
+Result<CyclPolyResult> cyclpoly(i32 n, i32 k, CyclPolyMode mode, Allocator* alloc) {
     if (n < 1 || k < 1 || k > n) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const i32 m = n - k;
     if (m > 25) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
-    out.rows_col_major = Array<u8>(alloc);
-    out.num_polys = 0;
-    out.poly_len = as<usize>(m) + 1u;
+    CyclPolyResult out{Array<u8>(alloc), 0, as<usize>(m) + 1u};
 
     if (m == 0) {
-        out.rows_col_major.push_back(1u);
+        out.polys.push_back(1u);
         out.num_polys = 1;
-        return CommStatus::kOk;
+        return out;
     }
     if (m == 1) {
-        out.rows_col_major.push_back(1u);
-        out.rows_col_major.push_back(1u);
+        out.polys.push_back(1u);
+        out.polys.push_back(1u);
         out.num_polys = 1;
-        return CommStatus::kOk;
+        return out;
     }
 
     ArenaTemp scratch = get_scratch(alloc);
@@ -236,53 +242,53 @@ CommStatus cyclpoly(i32 n, i32 k, CyclPolyMode mode, CyclPolyResult& out, Alloca
         const Array<u8> rem = poly_mod(pp.as_ref(), cand.as_ref(), scratch.allocator());
         return poly_deg(rem.as_ref()) < 0;
     };
-    auto count_terms = [](ArrayRef<u8> t) -> i32 {
+    auto count_terms = [](ByteRef t) -> i32 {
         i32 s = 0;
         for (usize i = 0; i < t.size(); ++i) s += as<i32>(t[i] & 1u);
         return s;
     };
 
-    if (mode == CyclPolyMode::kFirst) {
+    if (mode == CyclPolyMode::First) {
         for (u64 i = 0; i <= nn; ++i) {
             fill_cand(i, true);
             if (divides()) {
-                out.rows_col_major = Array<u8>::from(cand.as_ref(), alloc);
+                out.polys = Array<u8>::from(cand.as_ref(), alloc);
                 out.num_polys = 1;
-                return CommStatus::kOk;
+                return out;
             }
         }
-        return CommStatus::kOk;
+        return out;
     }
 
-    if (mode == CyclPolyMode::kMin) {
+    if (mode == CyclPolyMode::Min) {
         for (i32 j = 2; j <= m + 1; ++j) {
             for (u64 i = 0; i <= nn; ++i) {
                 fill_cand(i, true);
                 if (count_terms(cand.as_ref()) == j && divides()) {
-                    out.rows_col_major = Array<u8>::from(cand.as_ref(), alloc);
+                    out.polys = Array<u8>::from(cand.as_ref(), alloc);
                     out.num_polys = 1;
-                    return CommStatus::kOk;
+                    return out;
                 }
             }
         }
-        return CommStatus::kOk;
+        return out;
     }
 
-    if (mode == CyclPolyMode::kMax) {
+    if (mode == CyclPolyMode::Max) {
         for (i32 j = m + 1; j >= 2; --j) {
             for (u64 i = 0; i <= nn; ++i) {
                 fill_cand(i, false);
                 if (count_terms(cand.as_ref()) == j && divides()) {
-                    out.rows_col_major = Array<u8>::from(cand.as_ref(), alloc);
+                    out.polys = Array<u8>::from(cand.as_ref(), alloc);
                     out.num_polys = 1;
-                    return CommStatus::kOk;
+                    return out;
                 }
             }
         }
-        return CommStatus::kOk;
+        return out;
     }
 
-    // kAll: collect all divisors, stably sorted by Hamming weight ascending.
+    // All: collect all divisors, stably sorted by Hamming weight ascending.
     struct PolyEntry {
         usize row_idx;
         i32 weight;
@@ -298,29 +304,28 @@ CommStatus cyclpoly(i32 n, i32 k, CyclPolyMode mode, CyclPolyResult& out, Alloca
         }
     }
     const usize num_found = entries.size();
-    if (num_found == 0) return CommStatus::kOk;
+    if (num_found == 0) return out;
 
     keel::sort(entries.as_mut_ref(), [](const PolyEntry& a, const PolyEntry& b) {
         if (a.weight != b.weight) return a.weight < b.weight;
         return a.row_idx < b.row_idx;
     });
 
-    out.rows_col_major = Array<u8>(num_found * plen, 0u, alloc);
+    out.polys = Array<u8>(num_found * plen, 0u, alloc);
     for (usize r = 0; r < num_found; ++r) {
         const usize src_off = entries[r].row_idx * plen;
         for (usize c = 0; c < plen; ++c) {
-            out.rows_col_major[c * num_found + r] = flat_rows[src_off + c];
+            out.polys[c * num_found + r] = flat_rows[src_off + c];
         }
     }
     out.num_polys = num_found;
-    return CommStatus::kOk;
+    return out;
 }
 
-CommStatus cyclgen(i32 n, ArrayRef<u8> gen_poly, bool systematic, BlockCodeMatrices& out,
-                   Allocator* alloc) {
+Result<BlockCodeMatrices> cyclgen(i32 n, ByteRef gen_poly, bool systematic, Allocator* alloc) {
     const i32 m = poly_deg(gen_poly);
     if (m < 1 || n <= m) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const i32 k = n - m;
 
@@ -329,13 +334,14 @@ CommStatus cyclgen(i32 n, ArrayRef<u8> gen_poly, bool systematic, BlockCodeMatri
     pp[0] = 1u;
     pp[as<usize>(n)] = 1u;
     if (poly_deg(poly_mod(pp.as_ref(), gen_poly, scratch.allocator()).as_ref()) >= 0) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
 
     const usize nu = as<usize>(n);
     const usize ku = as<usize>(k);
     const usize mu = as<usize>(m);
 
+    BlockCodeMatrices out{Array<u8>(alloc), Array<u8>(alloc), nu, ku};
     if (!systematic) {
         Array<u8> pc = poly_div_mod(pp.as_ref(), gen_poly, scratch.allocator()).q;
         pc.resize(ku + 1u, 0u);
@@ -375,34 +381,39 @@ CommStatus cyclgen(i32 n, ArrayRef<u8> gen_poly, bool systematic, BlockCodeMatri
             }
         }
     }
-    out.n = nu;
-    out.k = ku;
-    return CommStatus::kOk;
+    return out;
 }
 
-CommStatus syndtable(ArrayRef<u8> h_col_major, usize nk, usize n, MutArrayRef<u8> out_col_major,
-                     Allocator* alloc) {
-    if (nk == 0 || n == 0 || nk > 24 || h_col_major.size() / n < nk) {
-        return CommStatus::kInvalidArgument;
+Error syndtable(MatRef<u8> h, MutMatRef<u8> out, Allocator* alloc) {
+    if (h.empty()) {
+        return ErrorCode::InvalidArgument;
+    }
+    const usize nk = h.rows();
+    const usize n = h.cols();
+    if (nk == 0 || n == 0 || nk > 24) {
+        return ErrorCode::InvalidArgument;
     }
     const usize num_synd = usize{1} << nk;
-    if (out_col_major.size() / n < num_synd) {
-        return CommStatus::kInvalidArgument;
+    if (out.rows() != num_synd || out.cols() != n) {
+        return ErrorCode::InvalidArgument;
     }
+
+    const u8* h_ptr = h.data();
+    u8* out_ptr = out.data();
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<u32> col_synd(n, 0u, scratch.allocator());
     for (usize j = 0; j < n; ++j) {
         u32 s = 0u;
         for (usize i = 0; i < nk; ++i) {
-            if (col_bit(h_col_major, nk, i, j) != 0u) {
+            if (col_bit(h_ptr, nk, i, j) != 0u) {
                 s |= (u32{1} << (nk - 1u - i));
             }
         }
         col_synd[j] = s;
     }
 
-    for (usize i = 0; i < num_synd * n; ++i) out_col_major[i] = 0u;
+    for (usize i = 0; i < num_synd * n; ++i) out_ptr[i] = 0u;
 
     Array<u8> filled(num_synd, 0u, scratch.allocator());
     filled[0] = 1u;
@@ -418,95 +429,118 @@ CommStatus syndtable(ArrayRef<u8> h_col_major, usize nk, usize n, MutArrayRef<u8
             if (filled[s] == 0u) {
                 filled[s] = 1u;
                 for (usize i = 0; i < w; ++i) {
-                    out_col_major[comb[i] * num_synd + as<usize>(s)] = 1u;
+                    out_ptr[comb[i] * num_synd + as<usize>(s)] = 1u;
                 }
                 if (++cnt == num_synd) break;
             }
         } while (next_combination(comb.as_mut_ref(), n));
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus block_encode(ArrayRef<u8> msg_words_row_major, usize num_words, ArrayRef<u8> g_col_major,
-                        usize k, usize n, MutArrayRef<u8> code_words_row_major) noexcept {
-    if (k == 0 || n <= k || g_col_major.size() / n < k ||
-        msg_words_row_major.size() / k < num_words ||
-        code_words_row_major.size() / n < num_words) {
-        return CommStatus::kInvalidArgument;
+Error block_encode(MatRef<u8> msg_words, MatRef<u8> g, MutMatRef<u8> code_words) noexcept {
+    if (g.empty() || msg_words.empty()) {
+        return ErrorCode::InvalidArgument;
     }
-    for (usize w = 0; w < num_words; ++w) {
-        const usize m_off = w * k;
-        const usize c_off = w * n;
-        for (usize c = 0; c < n; ++c) {
-            u8 b = 0u;
-            for (usize p = 0; p < k; ++p) {
-                b ^= ((msg_words_row_major[m_off + p] & 1u) & col_bit(g_col_major, k, p, c));
+    const usize k = g.rows();
+    const usize n = g.cols();
+    const usize num_words = msg_words.rows();
+    if (k == 0 || n <= k || msg_words.cols() != k || code_words.rows() != num_words ||
+        code_words.cols() != n) {
+        return ErrorCode::InvalidArgument;
+    }
+
+    const u8* m_ptr = msg_words.data();
+    const u8* g_ptr = g.data();
+    u8* c_ptr = code_words.data();
+
+    for (usize c = 0; c < n; ++c) {
+        u8* dst_col = c_ptr + c * num_words;
+        for (usize w = 0; w < num_words; ++w) {
+            dst_col[w] = 0u;
+        }
+        for (usize p = 0; p < k; ++p) {
+            if (col_bit(g_ptr, k, p, c) != 0u) {
+                const u8* src_col = m_ptr + p * num_words;
+                for (usize w = 0; w < num_words; ++w) {
+                    dst_col[w] ^= (src_col[w] & 1u);
+                }
             }
-            code_words_row_major[c_off + c] = b & 1u;
         }
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus block_decode(ArrayRef<u8> code_words_row_major, usize num_words,
-                        ArrayRef<u8> g_col_major, ArrayRef<u8> h_col_major, usize k, usize n,
-                        MutArrayRef<u8> msg_words_row_major, MutArrayRef<i32> err_counts,
-                        Allocator* alloc) {
-    if (k == 0 || n <= k || g_col_major.size() / n < k || h_col_major.size() / n < (n - k) ||
-        code_words_row_major.size() / n < num_words ||
-        msg_words_row_major.size() / k < num_words || err_counts.size() < num_words) {
-        return CommStatus::kInvalidArgument;
+Error block_decode(MatRef<u8> code_words, MatRef<u8> g, MatRef<u8> h, MutMatRef<u8> msg_words,
+                   MutArrayRef<i32> err_counts, Allocator* alloc) {
+    if (g.empty() || h.empty() || code_words.empty()) {
+        return ErrorCode::InvalidArgument;
+    }
+    const usize k = g.rows();
+    const usize n = g.cols();
+    const usize num_words = code_words.rows();
+    if (k == 0 || n <= k || h.rows() != (n - k) || h.cols() != n || code_words.cols() != n ||
+        msg_words.rows() != num_words || msg_words.cols() != k) {
+        return ErrorCode::InvalidArgument;
+    }
+    if (!err_counts.empty() && err_counts.size() < num_words) {
+        return ErrorCode::InvalidArgument;
     }
     const usize nk = n - k;
     if (nk > 24) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const usize num_synd = usize{1} << nk;
     if (num_synd > Limits<usize>::kMax / n) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::Overflow;
     }
+
+    const u8* g_ptr = g.data();
+    const u8* h_ptr = h.data();
+    const u8* c_ptr = code_words.data();
+    u8* m_ptr = msg_words.data();
 
     bool first_k = true;
     bool last_k = true;
     for (usize i = 0; i < k && (first_k || last_k); ++i) {
         for (usize j = 0; j < k; ++j) {
             const u8 want = (i == j) ? 1u : 0u;
-            if (col_bit(g_col_major, k, i, j) != want) first_k = false;
-            if (col_bit(g_col_major, k, i, nk + j) != want) last_k = false;
+            if (col_bit(g_ptr, k, i, j) != want) first_k = false;
+            if (col_bit(g_ptr, k, i, nk + j) != want) last_k = false;
         }
     }
     if (!first_k && !last_k) {
-        return CommStatus::kNotSystematic;
+        return ErrorCode::InvalidArgument;
     }
     const usize msg_off = first_k ? 0u : nk;
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<u8> table(num_synd * n, 0u, scratch.allocator());
-    const CommStatus st = syndtable(h_col_major, nk, n, table.as_mut_ref(), scratch.allocator());
-    if (st != CommStatus::kOk) return st;
+    KEEL_TRY(syndtable(h, MutMatRef<u8>(table.as_mut_ref(), num_synd, n), scratch.allocator()));
 
     for (usize w = 0; w < num_words; ++w) {
-        const usize c_off = w * n;
-        const usize m_off = w * k;
         usize synd = 0u;
         for (usize j = 0; j < nk; ++j) {
             u8 b = 0u;
             for (usize i = 0; i < n; ++i) {
-                b ^= (col_bit(h_col_major, nk, j, i) & (code_words_row_major[c_off + i] & 1u));
+                b ^= (col_bit(h_ptr, nk, j, i) & (c_ptr[i * num_words + w] & 1u));
             }
             synd = (synd << 1) | as<usize>(b & 1u);
         }
         for (usize p = 0; p < k; ++p) {
             const u8 leader_bit = table[(msg_off + p) * num_synd + synd];
-            msg_words_row_major[m_off + p] = (code_words_row_major[c_off + msg_off + p] & 1u) ^ leader_bit;
+            m_ptr[p * num_words + w] =
+                (c_ptr[(msg_off + p) * num_words + w] & 1u) ^ leader_bit;
         }
-        i32 cnt = 0;
-        for (usize p = 0; p < n; ++p) {
-            cnt += as<i32>(table[p * num_synd + synd]);
+        if (!err_counts.empty()) {
+            i32 cnt = 0;
+            for (usize p = 0; p < n; ++p) {
+                cnt += as<i32>(table[p * num_synd + synd]);
+            }
+            err_counts[w] = cnt;
         }
-        err_counts[w] = cnt;
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
 } // namespace keel::comm

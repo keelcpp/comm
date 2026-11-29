@@ -21,14 +21,13 @@ namespace {
 
 } // namespace
 
-CommStatus scramble(ArrayRef<u8> in_bits, ArrayRef<u8> poly, MutArrayRef<u8> state,
-                    MutArrayRef<u8> out_bits) noexcept {
+Error scramble(ByteRef in_bits, ByteRef poly, MutByteRef state, MutByteRef out_bits) noexcept {
     if (poly.size() < 2 || poly[0] == 0) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const usize deg = poly.size() - 1;
     if (state.size() != deg || out_bits.size() < in_bits.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     for (usize k = 0; k < in_bits.size(); ++k) {
         u8 fb = 0;
@@ -44,17 +43,16 @@ CommStatus scramble(ArrayRef<u8> in_bits, ArrayRef<u8> poly, MutArrayRef<u8> sta
         }
         state[0] = yk;
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus descramble(ArrayRef<u8> in_bits, ArrayRef<u8> poly, MutArrayRef<u8> state,
-                      MutArrayRef<u8> out_bits) noexcept {
+Error descramble(ByteRef in_bits, ByteRef poly, MutByteRef state, MutByteRef out_bits) noexcept {
     if (poly.size() < 2 || poly[0] == 0) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const usize deg = poly.size() - 1;
     if (state.size() != deg || out_bits.size() < in_bits.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     for (usize k = 0; k < in_bits.size(); ++k) {
         const u8 yk = as<u8>(in_bits[k] & 1u);
@@ -70,7 +68,7 @@ CommStatus descramble(ArrayRef<u8> in_bits, ArrayRef<u8> poly, MutArrayRef<u8> s
         }
         state[0] = yk;
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
 ErrorStats bit_error_rate(ArrayRef<u64> a, ArrayRef<u64> b, i32 bits_per_symbol) noexcept {

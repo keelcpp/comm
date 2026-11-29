@@ -11,11 +11,11 @@ namespace keel::comm {
 namespace {
 
 inline i32 fsk_sym_to_idx(i32 s, SymbolOrder mapping) noexcept {
-    return (mapping == SymbolOrder::kBinary) ? s : as<i32>(from_gray(as<u32>(s)));
+    return (mapping == SymbolOrder::Binary) ? s : as<i32>(from_gray(as<u32>(s)));
 }
 
 inline i32 fsk_idx_to_sym(i32 k, SymbolOrder mapping) noexcept {
-    return (mapping == SymbolOrder::kBinary) ? k : as<i32>(to_gray(as<u32>(k)));
+    return (mapping == SymbolOrder::Binary) ? k : as<i32>(to_gray(as<u32>(k)));
 }
 
 } // namespace
@@ -24,19 +24,19 @@ inline i32 fsk_idx_to_sym(i32 k, SymbolOrder mapping) noexcept {
 // M-FSK Modulation & Demodulation
 // ============================================================================
 
-CommStatus fsk_mod(ArrayRef<i32> symbols, i32 order, f64 freq_sep, i32 nsamp, f64 fs,
-                   bool continuous_phase, SymbolOrder mapping, MutArrayRef<c64> out) noexcept {
+Error fsk_mod(ArrayRef<i32> symbols, i32 order, f64 freq_sep, i32 nsamp, f64 fs,
+              bool continuous_phase, SymbolOrder mapping, MutArrayRef<c64> out) noexcept {
     if (order < 2 || !keel::is_finite(freq_sep) || !(freq_sep > 0.0) || nsamp <= 0 ||
         !keel::is_finite(fs) || !(fs > 0.0)) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const usize ns = as<usize>(nsamp);
-    if (out.size() / ns < symbols.size()) return CommStatus::kInvalidArgument;
+    if (out.size() / ns < symbols.size()) return ErrorCode::InvalidArgument;
     for (usize s = 0; s < symbols.size(); ++s) {
-        if (symbols[s] < 0 || symbols[s] >= order) return CommStatus::kInvalidArgument;
+        if (symbols[s] < 0 || symbols[s] >= order) return ErrorCode::InvalidArgument;
     }
     const usize nout = symbols.size() * ns;
-    if (nout == 0) return CommStatus::kOk;
+    if (nout == 0) return Error::ok();
 
     f64 phase = 0.0;
     for (usize s = 0; s < symbols.size(); ++s) {
@@ -53,20 +53,20 @@ CommStatus fsk_mod(ArrayRef<i32> symbols, i32 order, f64 freq_sep, i32 nsamp, f6
             }
         }
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus fsk_demod(ArrayRef<c64> samples, i32 order, f64 freq_sep, i32 nsamp, f64 fs,
-                     SymbolOrder mapping, MutArrayRef<i32> out, Allocator* alloc) {
+Error fsk_demod(ArrayRef<c64> samples, i32 order, f64 freq_sep, i32 nsamp, f64 fs,
+                SymbolOrder mapping, MutArrayRef<i32> out, Allocator* alloc) {
     if (order < 2 || !keel::is_finite(freq_sep) || !(freq_sep > 0.0) || nsamp <= 0 ||
         !keel::is_finite(fs) || !(fs > 0.0)) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const usize ns = as<usize>(nsamp);
-    if (as<usize>(order) > Limits<usize>::kMax / ns) return CommStatus::kInvalidArgument;
+    if (as<usize>(order) > Limits<usize>::kMax / ns) return ErrorCode::Overflow;
     const usize nsym = samples.size() / ns;
-    if (out.size() < nsym) return CommStatus::kInvalidArgument;
-    if (nsym == 0) return CommStatus::kOk;
+    if (out.size() < nsym) return ErrorCode::InvalidArgument;
+    if (nsym == 0) return Error::ok();
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<c64> ref(as<usize>(order) * ns, c64(0.0, 0.0), scratch.allocator());
@@ -95,31 +95,33 @@ CommStatus fsk_demod(ArrayRef<c64> samples, i32 order, f64 freq_sep, i32 nsamp, 
         }
         out[s] = fsk_idx_to_sym(best_k, mapping);
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
 // ============================================================================
 // OFDM Modulation & Demodulation
 // ============================================================================
 
-CommStatus ofdm_mod(ArrayRef<c64> in_col_major, usize nfft, usize nsym, usize cplen,
-                    MutArrayRef<c64> out, Allocator* alloc) {
+Error ofdm_mod(MatRef<c64> in, usize cplen, MutArrayRef<c64> out, Allocator* alloc) {
+    if (in.empty()) {
+        return ErrorCode::InvalidArgument;
+    }
+    const usize nfft = in.rows();
+    const usize nsym = in.cols();
     if (nfft == 0 || cplen > nfft || nfft > Limits<usize>::kMax - cplen) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const usize out_per_sym = nfft + cplen;
-    if (in_col_major.size() / nfft < nsym || out.size() / out_per_sym < nsym) {
-        return CommStatus::kInvalidArgument;
+    if (out.size() / out_per_sym < nsym) {
+        return ErrorCode::InvalidArgument;
     }
-    if (nsym == 0) return CommStatus::kOk;
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<c64> in_copy(scratch.allocator());
-    ArrayRef<c64> src = in_col_major;
-    if (out.data() == in_col_major.data()) {
-        in_copy = Array<c64>::from(ArrayRef<c64>(in_col_major.data(), nfft * nsym),
-                                   scratch.allocator());
-        src = in_copy.as_ref();
+    const c64* src = in.data();
+    if (out.data() == src) {
+        in_copy = Array<c64>::from(ArrayRef<c64>(src, nfft * nsym), scratch.allocator());
+        src = in_copy.data();
     }
     Array<c64> buf(nfft, c64(0.0, 0.0), scratch.allocator());
 
@@ -135,27 +137,31 @@ CommStatus ofdm_mod(ArrayRef<c64> in_col_major, usize nfft, usize nsym, usize cp
             out[dst_off + cplen + i] = buf[i];
         }
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus ofdm_demod(ArrayRef<c64> in, usize nfft, usize nsym, usize cplen, usize sym_offset,
-                      MutArrayRef<c64> out_col_major, Allocator* alloc) {
+Error ofdm_demod(ArrayRef<c64> in, usize cplen, usize sym_offset, MutMatRef<c64> out,
+                 Allocator* alloc) {
+    if (out.empty()) {
+        return ErrorCode::InvalidArgument;
+    }
+    const usize nfft = out.rows();
+    const usize nsym = out.cols();
     if (nfft == 0 || sym_offset > cplen || nfft > Limits<usize>::kMax - cplen) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const usize out_per_sym = nfft + cplen;
-    if (in.size() / out_per_sym < nsym || out_col_major.size() / nfft < nsym) {
-        return CommStatus::kInvalidArgument;
+    if (in.size() / out_per_sym < nsym) {
+        return ErrorCode::InvalidArgument;
     }
-    if (nsym == 0) return CommStatus::kOk;
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<c64> in_copy(scratch.allocator());
-    ArrayRef<c64> src = in;
-    if (out_col_major.data() == in.data()) {
-        in_copy = Array<c64>::from(ArrayRef<c64>(in.data(), out_per_sym * nsym),
-                                   scratch.allocator());
-        src = in_copy.as_ref();
+    const c64* src = in.data();
+    c64* out_ptr = out.data();
+    if (out_ptr == src) {
+        in_copy = Array<c64>::from(ArrayRef<c64>(src, out_per_sym * nsym), scratch.allocator());
+        src = in_copy.data();
     }
     Array<c64> buf(nfft, c64(0.0, 0.0), scratch.allocator());
 
@@ -163,36 +169,38 @@ CommStatus ofdm_demod(ArrayRef<c64> in, usize nfft, usize nsym, usize cplen, usi
         const usize src_off = s * out_per_sym + sym_offset;
         for (usize i = 0; i < nfft; ++i) buf[i] = src[src_off + i];
         keel::fft::fft_1d_inplace(buf.as_mut_ref());
-        for (usize i = 0; i < nfft; ++i) out_col_major[s * nfft + i] = buf[i];
+        for (usize i = 0; i < nfft; ++i) out_ptr[s * nfft + i] = buf[i];
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
 // ============================================================================
 // Multi-Ring APSK & Generic Constellation Mod/Demod
 // ============================================================================
 
-CommStatus apsk_constellation(ArrayRef<usize> ring_sizes, ArrayRef<f64> radii,
-                              ArrayRef<f64> phase_offsets, Array<c64>& out, Allocator* alloc) {
+Result<Array<c64>> apsk_constellation(ArrayRef<usize> ring_sizes, ArrayRef<f64> radii,
+                                      ArrayRef<f64> phase_offsets, Allocator* alloc) {
     const usize r_cnt = ring_sizes.size();
-    if (r_cnt == 0 || radii.size() != r_cnt) return CommStatus::kInvalidArgument;
+    if (r_cnt == 0 || radii.size() != r_cnt) return ErrorCode::InvalidArgument;
     if (!phase_offsets.empty() && phase_offsets.size() != 1u && phase_offsets.size() != r_cnt) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
 
     usize total = 0u;
     for (usize r = 0; r < r_cnt; ++r) {
-        if (ring_sizes[r] == 0u || !keel::is_finite(radii[r]) || radii[r] < 0.0 ||
-            ring_sizes[r] > Limits<usize>::kMax - total) {
-            return CommStatus::kInvalidArgument;
+        if (ring_sizes[r] == 0u || !keel::is_finite(radii[r]) || radii[r] < 0.0) {
+            return ErrorCode::InvalidArgument;
+        }
+        if (ring_sizes[r] > Limits<usize>::kMax - total) {
+            return ErrorCode::Overflow;
         }
         total += ring_sizes[r];
     }
     for (usize i = 0; i < phase_offsets.size(); ++i) {
-        if (!keel::is_finite(phase_offsets[i])) return CommStatus::kInvalidArgument;
+        if (!keel::is_finite(phase_offsets[i])) return ErrorCode::InvalidArgument;
     }
 
-    out = Array<c64>(alloc);
+    Array<c64> out(alloc);
     out.reserve(total);
     for (usize r = 0; r < r_cnt; ++r) {
         const usize mr = ring_sizes[r];
@@ -208,26 +216,26 @@ CommStatus apsk_constellation(ArrayRef<usize> ring_sizes, ArrayRef<f64> radii,
             out.push_back(c64(rad * keel::cos(theta), rad * keel::sin(theta)));
         }
     }
-    return CommStatus::kOk;
+    return out;
 }
 
-CommStatus genqam_mod(ArrayRef<i32> symbols, ArrayRef<c64> constellation,
-                      MutArrayRef<c64> out) noexcept {
+Error genqam_mod(ArrayRef<i32> symbols, ArrayRef<c64> constellation,
+                 MutArrayRef<c64> out) noexcept {
     if (constellation.empty() || out.size() < symbols.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const i32 m = as<i32>(constellation.size());
     for (usize i = 0; i < symbols.size(); ++i) {
-        if (symbols[i] < 0 || symbols[i] >= m) return CommStatus::kInvalidArgument;
+        if (symbols[i] < 0 || symbols[i] >= m) return ErrorCode::InvalidArgument;
         out[i] = constellation[as<usize>(symbols[i])];
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus genqam_demod(ArrayRef<c64> samples, ArrayRef<c64> constellation,
-                        MutArrayRef<i32> out) noexcept {
+Error genqam_demod(ArrayRef<c64> samples, ArrayRef<c64> constellation,
+                   MutArrayRef<i32> out) noexcept {
     if (constellation.empty() || out.size() < samples.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const usize m = constellation.size();
     for (usize i = 0; i < samples.size(); ++i) {
@@ -245,19 +253,19 @@ CommStatus genqam_demod(ArrayRef<c64> samples, ArrayRef<c64> constellation,
         }
         out[i] = as<i32>(best_k);
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
 // ============================================================================
 // Analog & MSK Modulation / Demodulation
 // ============================================================================
 
-CommStatus pm_mod(ArrayRef<f64> x, f64 fc, f64 fs, f64 phase_dev, f64 init_phase,
-                  MutArrayRef<f64> out) noexcept {
+Error pm_mod(ArrayRef<f64> x, f64 fc, f64 fs, f64 phase_dev, f64 init_phase,
+             MutArrayRef<f64> out) noexcept {
     if (!keel::is_finite(fs) || !keel::is_finite(fc) || !keel::is_finite(phase_dev) ||
         !keel::is_finite(init_phase) || !(fs > 0.0) || !(fc > 0.0) || fs < 2.0 * fc ||
         !(phase_dev > 0.0) || out.size() < x.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const f64 two_pi_fc = kTau * fc;
     const f64 inv_fs = 1.0 / fs;
@@ -265,24 +273,21 @@ CommStatus pm_mod(ArrayRef<f64> x, f64 fc, f64 fs, f64 phase_dev, f64 init_phase
         const f64 t = as<f64>(r) * inv_fs;
         out[r] = keel::cos(two_pi_fc * t + phase_dev * x[r] + init_phase);
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus pm_demod(ArrayRef<f64> y, f64 fc, f64 fs, f64 phase_dev, f64 init_phase,
-                    MutArrayRef<f64> out, Allocator* alloc) {
+Error pm_demod(ArrayRef<f64> y, f64 fc, f64 fs, f64 phase_dev, f64 init_phase,
+               MutArrayRef<f64> out, Allocator* alloc) {
     if (!keel::is_finite(fs) || !keel::is_finite(fc) || !keel::is_finite(phase_dev) ||
         !keel::is_finite(init_phase) || !(fs > 0.0) || !(fc > 0.0) || fs < 2.0 * fc ||
         !(phase_dev > 0.0) || out.size() < y.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
-    if (y.empty()) return CommStatus::kOk;
+    if (y.empty()) return Error::ok();
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<c64> analytic(y.size(), c64(0.0, 0.0), scratch.allocator());
-    if (keel::signal::hilbert(y, analytic.as_mut_ref(), scratch.allocator()) !=
-        keel::signal::SignalStatus::kOk) {
-        return CommStatus::kInvalidArgument;
-    }
+    KEEL_TRY(keel::signal::hilbert(y, analytic.as_mut_ref(), scratch.allocator()));
 
     const f64 two_pi_fc = kTau * fc;
     const f64 inv_fs = 1.0 / fs;
@@ -294,15 +299,15 @@ CommStatus pm_demod(ArrayRef<f64> y, f64 fc, f64 fs, f64 phase_dev, f64 init_pha
         const f64 im = analytic[r].imag();
         out[r] = keel::atan2(im * ca - re * sa, re * ca + im * sa) / phase_dev;
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus am_mod(ArrayRef<f64> x, f64 fc, f64 fs, f64 init_phase, f64 carrier_amp,
-                  MutArrayRef<f64> out) noexcept {
+Error am_mod(ArrayRef<f64> x, f64 fc, f64 fs, f64 init_phase, f64 carrier_amp,
+             MutArrayRef<f64> out) noexcept {
     if (!keel::is_finite(fs) || !keel::is_finite(fc) || !keel::is_finite(init_phase) ||
         !keel::is_finite(carrier_amp) || !(fs > 0.0) || !(fc > 0.0) || fs < 2.0 * fc ||
         out.size() < x.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const f64 two_pi_fc = kTau * fc;
     const f64 inv_fs = 1.0 / fs;
@@ -310,15 +315,15 @@ CommStatus am_mod(ArrayRef<f64> x, f64 fc, f64 fs, f64 init_phase, f64 carrier_a
         const f64 t = as<f64>(r) * inv_fs;
         out[r] = (x[r] + carrier_amp) * keel::cos(two_pi_fc * t + init_phase);
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus fm_mod(ArrayRef<f64> x, f64 fc, f64 fs, f64 freq_dev, f64 init_phase,
-                  MutArrayRef<f64> out) noexcept {
+Error fm_mod(ArrayRef<f64> x, f64 fc, f64 fs, f64 freq_dev, f64 init_phase,
+             MutArrayRef<f64> out) noexcept {
     if (!keel::is_finite(fs) || !keel::is_finite(fc) || !keel::is_finite(freq_dev) ||
         !keel::is_finite(init_phase) || !(fs > 0.0) || fc < 0.0 || fs < 2.0 * fc ||
         !(freq_dev > 0.0) || out.size() < x.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const f64 two_pi_fc = kTau * fc;
     const f64 two_pi_fd = kTau * freq_dev;
@@ -329,24 +334,21 @@ CommStatus fm_mod(ArrayRef<f64> x, f64 fc, f64 fs, f64 freq_dev, f64 init_phase,
         const f64 t = as<f64>(r) * inv_fs;
         out[r] = keel::cos(two_pi_fc * t + two_pi_fd * acc + init_phase);
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus fm_demod(ArrayRef<f64> y, f64 fc, f64 fs, f64 freq_dev, f64 init_phase,
-                    MutArrayRef<f64> out, Allocator* alloc) {
+Error fm_demod(ArrayRef<f64> y, f64 fc, f64 fs, f64 freq_dev, f64 init_phase,
+               MutArrayRef<f64> out, Allocator* alloc) {
     if (!keel::is_finite(fs) || !keel::is_finite(fc) || !keel::is_finite(freq_dev) ||
         !keel::is_finite(init_phase) || !(fs > 0.0) || !(fc > 0.0) || fs < 2.0 * fc ||
         !(freq_dev > 0.0) || out.size() < y.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
-    if (y.empty()) return CommStatus::kOk;
+    if (y.empty()) return Error::ok();
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<c64> analytic(y.size(), c64(0.0, 0.0), scratch.allocator());
-    if (keel::signal::hilbert(y, analytic.as_mut_ref(), scratch.allocator()) !=
-        keel::signal::SignalStatus::kOk) {
-        return CommStatus::kInvalidArgument;
-    }
+    KEEL_TRY(keel::signal::hilbert(y, analytic.as_mut_ref(), scratch.allocator()));
 
     const f64 two_pi_fc = kTau * fc;
     const f64 inv_fs = 1.0 / fs;
@@ -366,23 +368,20 @@ CommStatus fm_demod(ArrayRef<f64> y, f64 fc, f64 fs, f64 freq_dev, f64 init_phas
         dlt -= kTau * keel::round(dlt / kTau);
         out[r] = dlt * scale;
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus ssb_mod(ArrayRef<f64> x, f64 fc, f64 fs, f64 init_phase, bool upper,
-                   MutArrayRef<f64> out, Allocator* alloc) {
+Error ssb_mod(ArrayRef<f64> x, f64 fc, f64 fs, f64 init_phase, bool upper, MutArrayRef<f64> out,
+              Allocator* alloc) {
     if (!keel::is_finite(fs) || !keel::is_finite(fc) || !keel::is_finite(init_phase) ||
         !(fs > 0.0) || !(fc > 0.0) || fs <= 2.0 * fc || out.size() < x.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
-    if (x.empty()) return CommStatus::kOk;
+    if (x.empty()) return Error::ok();
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<c64> analytic(x.size(), c64(0.0, 0.0), scratch.allocator());
-    if (keel::signal::hilbert(x, analytic.as_mut_ref(), scratch.allocator()) !=
-        keel::signal::SignalStatus::kOk) {
-        return CommStatus::kInvalidArgument;
-    }
+    KEEL_TRY(keel::signal::hilbert(x, analytic.as_mut_ref(), scratch.allocator()));
 
     const f64 two_pi_fc = kTau * fc;
     const f64 inv_fs = 1.0 / fs;
@@ -391,21 +390,21 @@ CommStatus ssb_mod(ArrayRef<f64> x, f64 fc, f64 fs, f64 init_phase, bool upper,
         const f64 ang = two_pi_fc * (as<f64>(r) * inv_fs) + init_phase;
         out[r] = x[r] * keel::cos(ang) + sign * analytic[r].imag() * keel::sin(ang);
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus msk_mod_diff(ArrayRef<u8> bits, i32 nsamp, f64 init_phase, MutArrayRef<c64> out,
-                        Allocator* alloc) {
-    if (nsamp <= 0 || !keel::is_finite(init_phase)) return CommStatus::kInvalidArgument;
+Error msk_mod_diff(ByteRef bits, i32 nsamp, f64 init_phase, MutArrayRef<c64> out,
+                   Allocator* alloc) {
+    if (nsamp <= 0 || !keel::is_finite(init_phase)) return ErrorCode::InvalidArgument;
     const usize ns = as<usize>(nsamp);
-    if (out.size() / ns < bits.size()) return CommStatus::kInvalidArgument;
+    if (out.size() / ns < bits.size()) return ErrorCode::InvalidArgument;
     const usize nout = bits.size() * ns;
-    if (nout == 0) return CommStatus::kOk;
+    if (nout == 0) return Error::ok();
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<f64> x_cum(bits.size() + 1u, 0.0, scratch.allocator());
     for (usize i = 0; i < bits.size(); ++i) {
-        if (bits[i] != 0u && bits[i] != 1u) return CommStatus::kInvalidArgument;
+        if (bits[i] != 0u && bits[i] != 1u) return ErrorCode::InvalidArgument;
         x_cum[i + 1u] = x_cum[i] + (2.0 * as<f64>(bits[i]) - 1.0);
     }
 
@@ -417,18 +416,18 @@ CommStatus msk_mod_diff(ArrayRef<u8> bits, i32 nsamp, f64 init_phase, MutArrayRe
         const f64 phase = 0.5 * kPi * interp + init_phase;
         out[j] = c64(keel::cos(phase), keel::sin(phase));
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus msk_demod_diff(ArrayRef<c64> samples, i32 nsamp, f64 init_phase,
-                          MutArrayRef<u8> out_bits, f64* phase_out) noexcept {
+Result<f64> msk_demod_diff(ArrayRef<c64> samples, i32 nsamp, f64 init_phase,
+                           MutByteRef out_bits) noexcept {
     if (nsamp < 2 || !keel::is_finite(init_phase) || samples.empty() ||
         (samples.size() % as<usize>(nsamp)) != 0u) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const usize ns = as<usize>(nsamp);
     const usize nsym = samples.size() / ns;
-    if (out_bits.size() < nsym) return CommStatus::kInvalidArgument;
+    if (out_bits.size() < nsym) return ErrorCode::InvalidArgument;
 
     i64 cum_sum = 0;
     for (usize k = 0; k < nsym; ++k) {
@@ -443,12 +442,9 @@ CommStatus msk_demod_diff(ArrayRef<c64> samples, i32 nsamp, f64 init_phase,
         cum_sum += (bit != 0u) ? 1 : -1;
     }
 
-    if (phase_out) {
-        f64 ph = keel::fmod(init_phase + 0.5 * kPi * as<f64>(cum_sum), kTau);
-        if (ph < 0.0) ph += kTau;
-        *phase_out = ph;
-    }
-    return CommStatus::kOk;
+    f64 ph = keel::fmod(init_phase + 0.5 * kPi * as<f64>(cum_sum), kTau);
+    if (ph < 0.0) ph += kTau;
+    return ph;
 }
 
 } // namespace keel::comm

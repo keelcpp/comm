@@ -38,21 +38,21 @@ void test_modulation() {
     const i32 syms8[8] = {0, 1, 2, 3, 4, 5, 6, 7};
     c64 mod8[8]{};
     i32 dem8[8]{};
-    CHECK(cm::psk_mod(syms8, 8, kPi * 0.125, cm::SymbolOrder::kGray, mod8) == cm::CommStatus::kOk);
-    CHECK(cm::psk_demod(mod8, 8, kPi * 0.125, cm::SymbolOrder::kGray, dem8) == cm::CommStatus::kOk);
+    CHECK(cm::psk_mod(syms8, 8, kPi * 0.125, cm::SymbolOrder::Gray, mod8).is_ok());
+    CHECK(cm::psk_demod(mod8, 8, kPi * 0.125, cm::SymbolOrder::Gray, dem8).is_ok());
     for (usize i = 0; i < 8; ++i) CHECK(dem8[i] == syms8[i]);
 
     // 4-DPSK roundtrip
     const i32 syms4[6] = {0, 3, 2, 1, 3, 0};
     c64 dmod[6]{};
     i32 ddem[6]{};
-    CHECK(cm::dpsk_mod(syms4, 4, 0.2, cm::SymbolOrder::kGray, dmod) == cm::CommStatus::kOk);
-    CHECK(cm::dpsk_demod(dmod, 4, 0.2, cm::SymbolOrder::kGray, ddem) == cm::CommStatus::kOk);
+    CHECK(cm::dpsk_mod(syms4, 4, 0.2, cm::SymbolOrder::Gray, dmod).is_ok());
+    CHECK(cm::dpsk_demod(dmod, 4, 0.2, cm::SymbolOrder::Gray, ddem).is_ok());
     for (usize i = 0; i < 6; ++i) CHECK(ddem[i] == syms4[i]);
 
     // 4-PAM roundtrip
-    CHECK(cm::pam_mod(syms4, 4, 0.3, cm::SymbolOrder::kGray, dmod) == cm::CommStatus::kOk);
-    CHECK(cm::pam_demod(dmod, 4, 0.3, cm::SymbolOrder::kGray, ddem) == cm::CommStatus::kOk);
+    CHECK(cm::pam_mod(syms4, 4, 0.3, cm::SymbolOrder::Gray, dmod).is_ok());
+    CHECK(cm::pam_demod(dmod, 4, 0.3, cm::SymbolOrder::Gray, ddem).is_ok());
     for (usize i = 0; i < 6; ++i) CHECK(ddem[i] == syms4[i]);
 
     // 16-QAM roundtrip + unit average power check
@@ -60,8 +60,8 @@ void test_modulation() {
     c64 qmod[16]{};
     i32 qdem[16]{};
     for (i32 i = 0; i < 16; ++i) syms16[keel::as<usize>(i)] = i;
-    CHECK(cm::qam_mod(syms16, 16, cm::SymbolOrder::kGray, true, qmod) == cm::CommStatus::kOk);
-    CHECK(cm::qam_demod(qmod, 16, cm::SymbolOrder::kGray, true, qdem) == cm::CommStatus::kOk);
+    CHECK(cm::qam_mod(syms16, 16, cm::SymbolOrder::Gray, true, qmod).is_ok());
+    CHECK(cm::qam_demod(qmod, 16, cm::SymbolOrder::Gray, true, qdem).is_ok());
     f64 avg_p = 0.0;
     for (usize i = 0; i < 16; ++i) {
         CHECK(qdem[i] == syms16[i]);
@@ -70,27 +70,27 @@ void test_modulation() {
     CHECK_NEAR(avg_p / 16.0, 1.0, 1e-13);
 
     // modnorm
-    CHECK_NEAR(cm::modnorm(qmod, cm::NormMode::kAveragePower, 1.0), 1.0, 1e-13);
+    CHECK_NEAR(cm::modnorm(qmod, cm::NormMode::AveragePower, 1.0), 1.0, 1e-13);
 }
 
 void test_pulse_and_compand() {
     // RRC unit energy & symmetry
     f64 h[49]{};
-    CHECK(cm::rcos_design(0.25, 6, 8, cm::RcosShape::kSqrt, h) == cm::CommStatus::kOk);
+    CHECK(cm::rcos_design(0.25, 6, 8, cm::RcosShape::Sqrt, h).is_ok());
     f64 e = 0.0;
     for (usize i = 0; i < 49; ++i) e += h[i] * h[i];
     CHECK_NEAR(e, 1.0, 1e-13);
     for (usize i = 0; i < 24; ++i) CHECK_NEAR(h[i], h[48 - i], 1e-14);
 
     // RC normal unit energy
-    CHECK(cm::rcos_design(0.5, 6, 8, cm::RcosShape::kNormal, h) == cm::CommStatus::kOk);
+    CHECK(cm::rcos_design(0.5, 6, 8, cm::RcosShape::Normal, h).is_ok());
     e = 0.0;
     for (usize i = 0; i < 49; ++i) e += h[i] * h[i];
     CHECK_NEAR(e, 1.0, 1e-13);
 
     // Gaussian unit area
     f64 g[25]{};
-    CHECK(cm::gauss_design(0.3, 3, 8, g) == cm::CommStatus::kOk);
+    CHECK(cm::gauss_design(0.3, 3, 8, g).is_ok());
     f64 s = 0.0;
     for (usize i = 0; i < 25; ++i) s += g[i];
     CHECK_NEAR(s, 1.0, 1e-13);
@@ -98,12 +98,12 @@ void test_pulse_and_compand() {
     // Mu-law and A-law compand roundtrip
     const f64 x[5] = {-1.0, -0.3, 0.0, 0.25, 0.9};
     f64 comp[5]{}, rec[5]{};
-    CHECK(cm::compand(x, 255.0, 1.0, cm::CompandMode::kMuCompress, comp) == cm::CommStatus::kOk);
-    CHECK(cm::compand(comp, 255.0, 1.0, cm::CompandMode::kMuExpand, rec) == cm::CommStatus::kOk);
+    CHECK(cm::compand(x, 255.0, 1.0, cm::CompandMode::MuCompress, comp).is_ok());
+    CHECK(cm::compand(comp, 255.0, 1.0, cm::CompandMode::MuExpand, rec).is_ok());
     for (usize i = 0; i < 5; ++i) CHECK_NEAR(rec[i], x[i], 1e-13);
 
-    CHECK(cm::compand(x, 87.6, 1.0, cm::CompandMode::kACompress, comp) == cm::CommStatus::kOk);
-    CHECK(cm::compand(comp, 87.6, 1.0, cm::CompandMode::kAExpand, rec) == cm::CommStatus::kOk);
+    CHECK(cm::compand(x, 87.6, 1.0, cm::CompandMode::ACompress, comp).is_ok());
+    CHECK(cm::compand(comp, 87.6, 1.0, cm::CompandMode::AExpand, rec).is_ok());
     for (usize i = 0; i < 5; ++i) CHECK_NEAR(rec[i], x[i], 1e-13);
 }
 
@@ -114,8 +114,8 @@ void test_scrambler_and_errors() {
     u8 st2[4] = {1, 0, 1, 0};
     u8 scr[12]{};
     u8 dsc[12]{};
-    CHECK(cm::scramble(in_bits, poly, st1, scr) == cm::CommStatus::kOk);
-    CHECK(cm::descramble(scr, poly, st2, dsc) == cm::CommStatus::kOk);
+    CHECK(cm::scramble(in_bits, poly, st1, scr).is_ok());
+    CHECK(cm::descramble(scr, poly, st2, dsc).is_ok());
     for (usize i = 0; i < 12; ++i) CHECK(dsc[i] == in_bits[i]);
 
     // BER & SER
@@ -134,91 +134,93 @@ void test_scrambler_and_errors() {
 
 void test_block_coding() {
     // Hamming(7, 4): single-bit error correction
-    cm::BlockCodeMatrices ham;
-    CHECK(cm::hammgen(3, 0, ham) == cm::CommStatus::kOk);
+    auto ham_res = cm::hammgen(3, 0);
+    CHECK(ham_res.is_ok());
+    const auto& ham = ham_res.value();
     CHECK(ham.n == 7 && ham.k == 4);
 
-    // gen2par involution
-    keel::Array<u8> h_back;
-    CHECK(cm::gen2par(ham.g.as_ref(), 4, 7, h_back) == cm::CommStatus::kOk);
-    CHECK(h_back.size() == ham.h.size());
+    // gen2par involution (`3 x 7` <-> `4 x 7`)
+    u8 h_back[3 * 7]{};
+    CHECK(cm::gen2par(ham.g_view(), MutMatRef<u8>(h_back, 3, 7)).is_ok());
     for (usize i = 0; i < ham.h.size(); ++i) CHECK(h_back[i] == ham.h[i]);
 
-    const u8 msg[8] = {1, 0, 1, 1, 0, 1, 0, 1};
+    // 2 words x 4 bits column-major: word 0 = [1,0,1,1], word 1 = [0,1,0,1]
+    const u8 msg[8] = {1, 0, 0, 1, 1, 0, 1, 1};
     u8 code[14]{};
-    CHECK(cm::block_encode(msg, 2, ham.g.as_ref(), 4, 7, code) == cm::CommStatus::kOk);
+    CHECK(cm::block_encode(MatRef<u8>(msg, 2, 4), ham.g_view(), MutMatRef<u8>(code, 2, 7)).is_ok());
 
-    // Flip 1 bit in each codeword
-    code[2] ^= 1u;
-    code[7 + 5] ^= 1u;
+    // Flip 1 bit in each codeword (word 0 col 2, word 1 col 5)
+    code[2 * 2 + 0] ^= 1u;
+    code[5 * 2 + 1] ^= 1u;
     u8 dec[8]{};
     i32 errs[2]{};
-    CHECK(cm::block_decode(code, 2, ham.g.as_ref(), ham.h.as_ref(), 4, 7, dec, errs) ==
-          cm::CommStatus::kOk);
+    CHECK(cm::block_decode(MatRef<u8>(code, 2, 7), ham.g_view(), ham.h_view(), MutMatRef<u8>(dec, 2, 4), errs)
+              .is_ok());
     CHECK(errs[0] == 1 && errs[1] == 1);
     for (usize i = 0; i < 8; ++i) CHECK(dec[i] == msg[i]);
 
     // cyclpoly + cyclgen(7, 4)
-    cm::CyclPolyResult cp;
-    CHECK(cm::cyclpoly(7, 4, cm::CyclPolyMode::kAll, cp) == cm::CommStatus::kOk);
-    CHECK(cp.num_polys == 2 && cp.poly_len == 4);
+    auto cp_res = cm::cyclpoly(7, 4, cm::CyclPolyMode::All);
+    CHECK(cp_res.is_ok());
+    CHECK(cp_res.value().num_polys == 2 && cp_res.value().poly_len == 4);
 
     const u8 gpoly[4] = {1, 1, 0, 1};
-    cm::BlockCodeMatrices cyc;
-    CHECK(cm::cyclgen(7, gpoly, true, cyc) == cm::CommStatus::kOk);
-    CHECK(cyc.n == 7 && cyc.k == 4);
+    auto cyc_res = cm::cyclgen(7, gpoly, true);
+    CHECK(cyc_res.is_ok());
+    CHECK(cyc_res.value().n == 7 && cyc_res.value().k == 4);
 
     // syndtable(H) has 8 rows x 7 cols
     u8 tbl[8 * 7]{};
-    CHECK(cm::syndtable(ham.h.as_ref(), 3, 7, tbl) == cm::CommStatus::kOk);
+    CHECK(cm::syndtable(ham.h_view(), MutMatRef<u8>(tbl, 8, 7)).is_ok());
     for (usize c = 0; c < 7; ++c) CHECK(tbl[c * 8 + 0] == 0u);
 }
 
 void test_conv_coding() {
     const u64 gens[2] = {6, 7}; // octal [6 7], K = 3
-    cm::Trellis tr;
-    CHECK(cm::poly2trellis(3, gens, tr) == cm::CommStatus::kOk);
+    auto tr_res = cm::poly2trellis(3, gens);
+    CHECK(tr_res.is_ok());
+    const auto& tr = tr_res.value();
     CHECK(tr.num_input_symbols == 2 && tr.num_output_symbols == 4 && tr.num_states == 4);
 
     // Terminated message (with 2 zero tail bits)
     const u8 msg[10] = {1, 0, 1, 1, 0, 1, 0, 0, 0, 0};
     u8 enc[20]{};
-    CHECK(cm::convenc(msg, tr.next_states.as_ref(), tr.outputs.as_ref(), tr.num_states, 2, enc) ==
-          cm::CommStatus::kOk);
+    CHECK(cm::convenc(msg, tr, enc).is_ok());
 
     // Flip 1 channel bit
     enc[5] ^= 1u;
     u8 dec[10]{};
-    CHECK(cm::vitdec_hard(enc, tr.next_states.as_ref(), tr.outputs.as_ref(), tr.num_states, 2, true,
-                          dec) == cm::CommStatus::kOk);
+    CHECK(cm::vitdec_hard(enc, tr, true, dec).is_ok());
     for (usize i = 0; i < 10; ++i) CHECK(dec[i] == msg[i]);
 }
 
 void test_source_coding() {
     // Huffman roundtrip
     const f64 probs[4] = {0.5, 0.25, 0.125, 0.125};
-    cm::HuffmanDict dict;
-    CHECK(cm::huffman_dict(probs, dict) == cm::CommStatus::kOk);
+    auto dict_res = cm::huffman_dict(probs);
+    CHECK(dict_res.is_ok());
+    const auto& dict = dict_res.value();
     CHECK_NEAR(dict.avg_len, 1.75, 1e-12);
 
     const usize seq[6] = {0, 1, 2, 3, 0, 1};
-    keel::Array<u8> hbits;
-    CHECK(cm::huffman_encode(seq, dict.offsets.as_ref(), dict.bits.as_ref(), hbits) ==
-          cm::CommStatus::kOk);
-    keel::Array<usize> hdec;
-    CHECK(cm::huffman_decode(hbits.as_ref(), dict.offsets.as_ref(), dict.bits.as_ref(), hdec) ==
-          cm::CommStatus::kOk);
-    CHECK(hdec.size() == 6);
-    for (usize i = 0; i < 6; ++i) CHECK(hdec[i] == seq[i]);
+    auto hbits_res = cm::huffman_encode(seq, dict);
+    CHECK(hbits_res.is_ok());
+    auto hdec_res = cm::huffman_decode(hbits_res.value().as_ref(), dict);
+    CHECK(hdec_res.is_ok());
+    CHECK(hdec_res.value().size() == 6);
+    for (usize i = 0; i < 6; ++i) CHECK(hdec_res.value()[i] == seq[i]);
 
-    // Arithmetic coding roundtrip
+    // Arithmetic coding roundtrip (0-based symbol indices in [0, 2])
     const u64 counts[3] = {50, 30, 20};
-    const usize aseq[8] = {1, 2, 1, 3, 2, 1, 1, 3};
-    keel::Array<u8> abits;
-    CHECK(cm::arith_encode(aseq, counts, abits) == cm::CommStatus::kOk);
+    const usize aseq[8] = {0, 1, 0, 2, 1, 0, 0, 2};
+    auto abits_res = cm::arith_encode(aseq, counts);
+    CHECK(abits_res.is_ok());
     usize adec[8]{};
-    CHECK(cm::arith_decode(abits.as_ref(), counts, 8, adec) == cm::CommStatus::kOk);
+    CHECK(cm::arith_decode(abits_res.value().as_ref(), counts, 8, adec).is_ok());
     for (usize i = 0; i < 8; ++i) CHECK(adec[i] == aseq[i]);
+    // Out-of-range symbol index >= counts.size() rejected
+    const usize bad_aseq[1] = {3};
+    CHECK(cm::arith_encode(bad_aseq, counts).error().code == ErrorCode::InvalidArgument);
 
     // Quantiz + Lloyds + DPCM + dpcm_opt
     const f64 sig[5] = {-2.0, -0.5, 0.1, 0.9, 2.5};
@@ -226,28 +228,31 @@ void test_source_coding() {
     const f64 cb[4] = {-1.5, -0.5, 0.5, 1.5};
     usize qidx[5]{};
     f64 qval[5]{};
-    f64 distor = 0.0;
-    CHECK(cm::quantiz(sig, part, cb, qidx, qval, distor) == cm::CommStatus::kOk);
+    auto q_res = cm::quantiz(sig, part, cb, qidx, qval);
+    CHECK(q_res.is_ok());
     CHECK(qidx[0] == 0 && qidx[1] == 1 && qidx[2] == 2 && qidx[4] == 3);
 
     f64 train[64]{};
     for (usize i = 0; i < 64; ++i) {
         train[i] = keel::sin(0.2 * keel::as<f64>(i));
     }
-    cm::LloydsResult ll;
-    CHECK(cm::lloyds(train, {}, 4, 1e-7, ll) == cm::CommStatus::kOk);
+    auto ll_res = cm::lloyds(train, usize{4}, 1e-7);
+    CHECK(ll_res.is_ok());
+    const auto& ll = ll_res.value();
     CHECK(ll.codebook.size() == 4 && ll.partition.size() == 3 && ll.distortion < 0.05);
 
-    cm::DpcmOptResult dopt;
-    CHECK(cm::dpcm_opt(train, 2, {}, 4, dopt) == cm::CommStatus::kOk);
+    auto dopt_res = cm::dpcm_opt(train, 2, usize{4});
+    CHECK(dopt_res.is_ok());
+    const auto& dopt = dopt_res.value();
     CHECK(dopt.predictor.size() == 3 && dopt.predictor[0] == 0.0 && dopt.codebook.size() == 4);
 
     usize didx[64]{};
     f64 dqerr[64]{}, drec[64]{}, dqerr2[64]{};
     CHECK(cm::dpcm_encode(train, dopt.codebook.as_ref(), dopt.partition.as_ref(),
-                          dopt.predictor.as_ref(), didx, dqerr) == cm::CommStatus::kOk);
-    CHECK(cm::dpcm_decode(didx, dopt.codebook.as_ref(), dopt.predictor.as_ref(), drec, dqerr2) ==
-          cm::CommStatus::kOk);
+                          dopt.predictor.as_ref(), didx, dqerr)
+              .is_ok());
+    CHECK(cm::dpcm_decode(didx, dopt.codebook.as_ref(), dopt.predictor.as_ref(), drec, dqerr2)
+              .is_ok());
     for (usize i = 0; i < 64; ++i) CHECK_NEAR(dqerr[i], dqerr2[i], 1e-12);
 }
 
@@ -256,10 +261,8 @@ void test_fsk_ofdm_apsk_analog() {
     const i32 fsk_in[4] = {0, 1, 2, 3};
     c64 fsk_sig[4 * 16]{};
     i32 fsk_out[4]{};
-    CHECK(cm::fsk_mod(fsk_in, 4, 100.0, 16, 1600.0, true, cm::SymbolOrder::kGray, fsk_sig) ==
-          cm::CommStatus::kOk);
-    CHECK(cm::fsk_demod(fsk_sig, 4, 100.0, 16, 1600.0, cm::SymbolOrder::kGray, fsk_out) ==
-          cm::CommStatus::kOk);
+    CHECK(cm::fsk_mod(fsk_in, 4, 100.0, 16, 1600.0, true, cm::SymbolOrder::Gray, fsk_sig).is_ok());
+    CHECK(cm::fsk_demod(fsk_sig, 4, 100.0, 16, 1600.0, cm::SymbolOrder::Gray, fsk_out).is_ok());
     for (usize i = 0; i < 4; ++i) CHECK(fsk_out[i] == fsk_in[i]);
 
     // OFDM roundtrip (NFFT=16, CP=4, 2 symbols)
@@ -268,8 +271,8 @@ void test_fsk_ofdm_apsk_analog() {
         ofdm_in[i] = c64(keel::as<f64>(i % 4) - 1.5, keel::as<f64>((i / 4) % 4) - 1.5);
     }
     c64 ofdm_tx[40]{}, ofdm_rx[32]{};
-    CHECK(cm::ofdm_mod(ofdm_in, 16, 2, 4, ofdm_tx) == cm::CommStatus::kOk);
-    CHECK(cm::ofdm_demod(ofdm_tx, 16, 2, 4, 4, ofdm_rx) == cm::CommStatus::kOk);
+    CHECK(cm::ofdm_mod(MatRef<c64>(ofdm_in, 16, 2), 4, ofdm_tx).is_ok());
+    CHECK(cm::ofdm_demod(ofdm_tx, 4, 4, MutMatRef<c64>(ofdm_rx, 16, 2)).is_ok());
     for (usize i = 0; i < 32; ++i) {
         CHECK_NEAR(ofdm_rx[i].real(), ofdm_in[i].real(), 1e-12);
         CHECK_NEAR(ofdm_rx[i].imag(), ofdm_in[i].imag(), 1e-12);
@@ -278,23 +281,24 @@ void test_fsk_ofdm_apsk_analog() {
     // APSK constellation + genqam roundtrip
     const usize rings[2] = {4, 12};
     const f64 radii[2] = {1.0, 2.5};
-    keel::Array<c64> apsk_c;
-    CHECK(cm::apsk_constellation(rings, radii, {}, apsk_c) == cm::CommStatus::kOk);
+    auto apsk_res = cm::apsk_constellation(rings, radii);
+    CHECK(apsk_res.is_ok());
+    const auto& apsk_c = apsk_res.value();
     CHECK(apsk_c.size() == 16);
     const i32 g_in[4] = {0, 3, 7, 15};
     c64 g_mod[4]{};
     i32 g_out[4]{};
-    CHECK(cm::genqam_mod(g_in, apsk_c.as_ref(), g_mod) == cm::CommStatus::kOk);
-    CHECK(cm::genqam_demod(g_mod, apsk_c.as_ref(), g_out) == cm::CommStatus::kOk);
+    CHECK(cm::genqam_mod(g_in, apsk_c.as_ref(), g_mod).is_ok());
+    CHECK(cm::genqam_demod(g_mod, apsk_c.as_ref(), g_out).is_ok());
     for (usize i = 0; i < 4; ++i) CHECK(g_out[i] == g_in[i]);
 
     // MSK differential mod/demod roundtrip
     const u8 msk_in[8] = {1, 0, 1, 1, 0, 0, 1, 0};
     c64 msk_sig[8 * 8]{};
     u8 msk_out[8]{};
-    f64 final_ph = 0.0;
-    CHECK(cm::msk_mod_diff(msk_in, 8, 0.0, msk_sig) == cm::CommStatus::kOk);
-    CHECK(cm::msk_demod_diff(msk_sig, 8, 0.0, msk_out, &final_ph) == cm::CommStatus::kOk);
+    CHECK(cm::msk_mod_diff(msk_in, 8, 0.0, msk_sig).is_ok());
+    auto ph_res = cm::msk_demod_diff(msk_sig, 8, 0.0, msk_out);
+    CHECK(ph_res.is_ok() && keel::is_finite(ph_res.value()));
     for (usize i = 0; i < 8; ++i) CHECK(msk_out[i] == msk_in[i]);
 
     // PM mod + demod roundtrip (interior samples away from Hilbert edges)
@@ -302,8 +306,8 @@ void test_fsk_ofdm_apsk_analog() {
     for (usize i = 0; i < 128; ++i) {
         msg_pm[i] = 0.5 * keel::sin(keel::kTau * 5.0 * keel::as<f64>(i) / 1000.0);
     }
-    CHECK(cm::pm_mod(msg_pm, 200.0, 1000.0, 1.0, 0.0, y_pm) == cm::CommStatus::kOk);
-    CHECK(cm::pm_demod(y_pm, 200.0, 1000.0, 1.0, 0.0, rec_pm) == cm::CommStatus::kOk);
+    CHECK(cm::pm_mod(msg_pm, 200.0, 1000.0, 1.0, 0.0, y_pm).is_ok());
+    CHECK(cm::pm_demod(y_pm, 200.0, 1000.0, 1.0, 0.0, rec_pm).is_ok());
     for (usize i = 24; i < 104; ++i) CHECK_NEAR(rec_pm[i], msg_pm[i], 0.05);
 }
 
@@ -316,13 +320,13 @@ void test_mil188_and_channel() {
         for (i32 k = 0; k < m; ++k) syms[keel::as<usize>(k)] = k;
         keel::Array<c64> mod(keel::as<usize>(m), c64(0.0, 0.0));
         keel::Array<i32> rec(keel::as<usize>(m), -1);
-        CHECK(cm::mil188_qam_mod(syms.as_ref(), m, mod.as_mut_ref()) == cm::CommStatus::kOk);
-        CHECK(cm::mil188_qam_demod(mod.as_ref(), m, rec.as_mut_ref()) == cm::CommStatus::kOk);
+        CHECK(cm::mil188_qam_mod(syms.as_ref(), m, mod.as_mut_ref()).is_ok());
+        CHECK(cm::mil188_qam_demod(mod.as_ref(), m, rec.as_mut_ref()).is_ok());
         for (usize k = 0; k < keel::as<usize>(m); ++k) CHECK(rec[k] == syms[k]);
     }
     CHECK_NEAR(cm::qfunc(0.0), 0.5, 1e-12);
-    CHECK(cm::ber_awgn(10.0, cm::AwgnMod::kPsk, 2) < 1e-5);
-    CHECK(cm::ber_awgn(10.0, cm::AwgnMod::kQam, 16) < 0.01);
+    CHECK(cm::ber_awgn(10.0, cm::AwgnMod::Psk, 2) < 1e-5);
+    CHECK(cm::ber_awgn(10.0, cm::AwgnMod::Qam, 16) < 0.01);
     const f64 b[1] = {1.0};
     const f64 a[1] = {1.0};
     CHECK_NEAR(cm::noise_bw(b, a, 256, 1000.0), 1000.0, 1e-9);
@@ -332,12 +336,12 @@ void test_hardening_regressions() {
     const f64 nan_v = Limits<f64>::quiet_nan();
     const f64 inf_v = Limits<f64>::infinity();
 
-    // 1. rcos_design beta == 0 (RRC and normal) and tiny beta: must be finite, unit energy, exact sinc
+    // 1. rcos_design beta == 0 (RRC and normal) and tiny beta
     {
         f64 h0[49]{}, h_tiny[49]{}, h_norm[49]{};
-        CHECK(cm::rcos_design(0.0, 6, 8, cm::RcosShape::kSqrt, h0) == cm::CommStatus::kOk);
-        CHECK(cm::rcos_design(1e-15, 6, 8, cm::RcosShape::kSqrt, h_tiny) == cm::CommStatus::kOk);
-        CHECK(cm::rcos_design(0.0, 6, 8, cm::RcosShape::kNormal, h_norm) == cm::CommStatus::kOk);
+        CHECK(cm::rcos_design(0.0, 6, 8, cm::RcosShape::Sqrt, h0).is_ok());
+        CHECK(cm::rcos_design(1e-15, 6, 8, cm::RcosShape::Sqrt, h_tiny).is_ok());
+        CHECK(cm::rcos_design(0.0, 6, 8, cm::RcosShape::Normal, h_norm).is_ok());
         f64 e0 = 0.0;
         for (usize i = 0; i < 49; ++i) {
             CHECK(keel::is_finite(h0[i]));
@@ -346,36 +350,36 @@ void test_hardening_regressions() {
             e0 += h0[i] * h0[i];
         }
         CHECK_NEAR(e0, 1.0, 1e-13);
-        CHECK(cm::rcos_design(nan_v, 6, 8, cm::RcosShape::kSqrt, h0) == cm::CommStatus::kInvalidArgument);
-        CHECK(cm::rcos_design(1.5, 6, 8, cm::RcosShape::kSqrt, h0) == cm::CommStatus::kInvalidArgument);
+        CHECK(cm::rcos_design(nan_v, 6, 8, cm::RcosShape::Sqrt, h0).code == ErrorCode::InvalidArgument);
+        CHECK(cm::rcos_design(1.5, 6, 8, cm::RcosShape::Sqrt, h0).code == ErrorCode::InvalidArgument);
     }
 
     // 2. gauss_design extreme bt (no overflow) and invalid inputs
     {
         f64 g[25]{};
-        CHECK(cm::gauss_design(1e100, 3, 8, g) == cm::CommStatus::kOk);
+        CHECK(cm::gauss_design(1e100, 3, 8, g).is_ok());
         f64 sum = 0.0;
         for (usize i = 0; i < 25; ++i) {
             CHECK(keel::is_finite(g[i]));
             sum += g[i];
         }
         CHECK_NEAR(sum, 1.0, 1e-13);
-        CHECK(cm::gauss_design(nan_v, 3, 8, g) == cm::CommStatus::kInvalidArgument);
-        CHECK(cm::gauss_design(inf_v, 3, 8, g) == cm::CommStatus::kInvalidArgument);
+        CHECK(cm::gauss_design(nan_v, 3, 8, g).code == ErrorCode::InvalidArgument);
+        CHECK(cm::gauss_design(inf_v, 3, 8, g).code == ErrorCode::InvalidArgument);
     }
 
     // 3. compand validation + near-zero accuracy
     {
         const f64 tiny[2] = {-1e-12, 1e-12};
         f64 c[2]{}, r[2]{};
-        CHECK(cm::compand(tiny, 255.0, 1.0, cm::CompandMode::kMuCompress, c) == cm::CommStatus::kOk);
-        CHECK(cm::compand(c, 255.0, 1.0, cm::CompandMode::kMuExpand, r) == cm::CommStatus::kOk);
+        CHECK(cm::compand(tiny, 255.0, 1.0, cm::CompandMode::MuCompress, c).is_ok());
+        CHECK(cm::compand(c, 255.0, 1.0, cm::CompandMode::MuExpand, r).is_ok());
         CHECK_NEAR(r[0], tiny[0], 1e-24);
         CHECK_NEAR(r[1], tiny[1], 1e-24);
-        CHECK(cm::compand(tiny, 0.5, 1.0, cm::CompandMode::kACompress, c) == cm::CommStatus::kInvalidArgument);
-        CHECK(cm::compand(tiny, 0.5, 1.0, cm::CompandMode::kAExpand, c) == cm::CommStatus::kInvalidArgument);
-        CHECK(cm::compand(tiny, nan_v, 1.0, cm::CompandMode::kMuCompress, c) == cm::CommStatus::kInvalidArgument);
-        CHECK(cm::compand(tiny, 255.0, inf_v, cm::CompandMode::kMuCompress, c) == cm::CommStatus::kInvalidArgument);
+        CHECK(cm::compand(tiny, 0.5, 1.0, cm::CompandMode::ACompress, c).code == ErrorCode::InvalidArgument);
+        CHECK(cm::compand(tiny, 0.5, 1.0, cm::CompandMode::AExpand, c).code == ErrorCode::InvalidArgument);
+        CHECK(cm::compand(tiny, nan_v, 1.0, cm::CompandMode::MuCompress, c).code == ErrorCode::InvalidArgument);
+        CHECK(cm::compand(tiny, 255.0, inf_v, cm::CompandMode::MuCompress, c).code == ErrorCode::InvalidArgument);
     }
 
     // 4. Modulation domain & overflow/UB guards
@@ -384,67 +388,61 @@ void test_hardening_regressions() {
         const i32 neg_sym[2] = {-1, 0};
         c64 out_c[2]{};
         i32 out_i[2]{};
-        CHECK(cm::psk_mod(bad_sym, 8, 0.0, cm::SymbolOrder::kGray, out_c) == cm::CommStatus::kInvalidArgument);
-        CHECK(cm::psk_mod(neg_sym, 8, 0.0, cm::SymbolOrder::kGray, out_c) == cm::CommStatus::kInvalidArgument);
-        CHECK(cm::dpsk_mod(bad_sym, 8, 0.0, cm::SymbolOrder::kGray, out_c) == cm::CommStatus::kInvalidArgument);
-        CHECK(cm::pam_mod(bad_sym, 8, 0.0, cm::SymbolOrder::kGray, out_c) == cm::CommStatus::kInvalidArgument);
-        CHECK(cm::qam_mod(bad_sym, 4, cm::SymbolOrder::kGray, true, out_c) == cm::CommStatus::kInvalidArgument);
-        CHECK(cm::psk_mod(bad_sym, 16, nan_v, cm::SymbolOrder::kGray, out_c) == cm::CommStatus::kInvalidArgument);
+        CHECK(cm::psk_mod(bad_sym, 8, 0.0, cm::SymbolOrder::Gray, out_c).code == ErrorCode::InvalidArgument);
+        CHECK(cm::psk_mod(neg_sym, 8, 0.0, cm::SymbolOrder::Gray, out_c).code == ErrorCode::InvalidArgument);
+        CHECK(cm::dpsk_mod(bad_sym, 8, 0.0, cm::SymbolOrder::Gray, out_c).code == ErrorCode::InvalidArgument);
+        CHECK(cm::pam_mod(bad_sym, 8, 0.0, cm::SymbolOrder::Gray, out_c).code == ErrorCode::InvalidArgument);
+        CHECK(cm::qam_mod(bad_sym, 4, cm::SymbolOrder::Gray, true, out_c).code == ErrorCode::InvalidArgument);
+        CHECK(cm::psk_mod(bad_sym, 16, nan_v, cm::SymbolOrder::Gray, out_c).code == ErrorCode::InvalidArgument);
 
         const c64 extreme_c[2] = {c64(1e300, -1e300), c64(nan_v, inf_v)};
-        CHECK(cm::psk_demod(extreme_c, 8, 1e12, cm::SymbolOrder::kGray, out_i) == cm::CommStatus::kOk);
+        CHECK(cm::psk_demod(extreme_c, 8, 1e12, cm::SymbolOrder::Gray, out_i).is_ok());
         CHECK(out_i[0] >= 0 && out_i[0] < 8 && out_i[1] >= 0 && out_i[1] < 8);
-        CHECK(cm::pam_demod(extreme_c, 4, 0.0, cm::SymbolOrder::kGray, out_i) == cm::CommStatus::kOk);
+        CHECK(cm::pam_demod(extreme_c, 4, 0.0, cm::SymbolOrder::Gray, out_i).is_ok());
         CHECK(out_i[0] >= 0 && out_i[0] < 4 && out_i[1] >= 0 && out_i[1] < 4);
-        CHECK(cm::qam_demod(extreme_c, 16, cm::SymbolOrder::kGray, true, out_i) == cm::CommStatus::kOk);
+        CHECK(cm::qam_demod(extreme_c, 16, cm::SymbolOrder::Gray, true, out_i).is_ok());
         CHECK(out_i[0] >= 0 && out_i[0] < 16 && out_i[1] >= 0 && out_i[1] < 16);
 
         const c64 big_c[2] = {c64(1e200, 0.0), c64(0.0, -1e200)};
-        CHECK_NEAR(cm::modnorm(big_c, cm::NormMode::kAveragePower, 1.0), 1e-200, 1e-212);
-        CHECK_NEAR(cm::modnorm(big_c, cm::NormMode::kPeakPower, 4.0), 2e-200, 1e-212);
-        CHECK(keel::is_nan(cm::modnorm(big_c, cm::NormMode::kAveragePower, -1.0)));
-        CHECK(keel::is_nan(cm::modnorm(big_c, cm::NormMode::kAveragePower, nan_v)));
+        CHECK_NEAR(cm::modnorm(big_c, cm::NormMode::AveragePower, 1.0), 1e-200, 1e-212);
+        CHECK_NEAR(cm::modnorm(big_c, cm::NormMode::PeakPower, 4.0), 2e-200, 1e-212);
+        CHECK(keel::is_nan(cm::modnorm(big_c, cm::NormMode::AveragePower, -1.0)));
+        CHECK(keel::is_nan(cm::modnorm(big_c, cm::NormMode::AveragePower, nan_v)));
     }
 
     // 5. Block & conv coding bounds
     {
-        cm::CyclPolyResult cp;
-        CHECK(cm::cyclpoly(100, 1, cm::CyclPolyMode::kFirst, cp) == cm::CommStatus::kInvalidArgument);
-        cm::BlockCodeMatrices bm;
-        CHECK(cm::hammgen(3, 0x1BULL, bm) == cm::CommStatus::kInvalidArgument);
+        CHECK(cm::cyclpoly(100, 1, cm::CyclPolyMode::First).error().code == ErrorCode::InvalidArgument);
+        CHECK(cm::hammgen(3, 0x1BULL).error().code == ErrorCode::InvalidArgument);
         const u64 huge_oct[1] = {7777777777777777777ULL};
-        cm::Trellis tr;
-        CHECK(cm::poly2trellis(3, huge_oct, tr) == cm::CommStatus::kInvalidArgument);
+        CHECK(cm::poly2trellis(3, huge_oct).error().code == ErrorCode::InvalidArgument);
     }
 
     // 6. Source coding overflow & malformed dict guards
     {
         const u64 huge_cnt[2] = {1ULL << 31, 1ULL << 31};
-        const usize seq1[1] = {1u};
-        keel::Array<u8> bits;
-        CHECK(cm::arith_encode(seq1, huge_cnt, bits) == cm::CommStatus::kInvalidArgument);
+        const usize seq0[1] = {0u};
+        CHECK(cm::arith_encode(seq0, huge_cnt).error().code == ErrorCode::InvalidArgument);
         usize dec0[1]{};
         const u64 ok_cnt[2] = {10, 20};
-        CHECK(cm::arith_decode({}, ok_cnt, 0u, dec0) == cm::CommStatus::kOk);
+        CHECK(cm::arith_decode({}, ok_cnt, 0u, dec0).is_ok());
 
         const u32 bad_off[3] = {0u, 0u, 1u};
         const u8 d_bits[1] = {1u};
-        keel::Array<usize> hdec;
-        CHECK(cm::huffman_decode(d_bits, bad_off, d_bits, hdec) == cm::CommStatus::kInvalidArgument);
+        CHECK(cm::huffman_decode(d_bits, bad_off, d_bits).error().code == ErrorCode::InvalidArgument);
 
         const f64 bad_train[3] = {0.0, nan_v, 1.0};
-        cm::LloydsResult ll;
-        CHECK(cm::lloyds(bad_train, {}, 2, 1e-7, ll) == cm::CommStatus::kInvalidArgument);
+        CHECK(cm::lloyds(bad_train, usize{2}, 1e-7).error().code == ErrorCode::InvalidArgument);
     }
 
     // 7. FSK/OFDM/APSK/MSK guards & in-place OFDM
     {
         const i32 bad_fsk[1] = {4};
         c64 fout[8]{};
-        CHECK(cm::fsk_mod(bad_fsk, 4, 100.0, 8, 1600.0, true, cm::SymbolOrder::kGray, fout) ==
-              cm::CommStatus::kInvalidArgument);
-        CHECK(cm::fsk_mod(bad_fsk, 4, nan_v, 8, 1600.0, true, cm::SymbolOrder::kGray, fout) ==
-              cm::CommStatus::kInvalidArgument);
+        CHECK(cm::fsk_mod(bad_fsk, 4, 100.0, 8, 1600.0, true, cm::SymbolOrder::Gray, fout).code ==
+              ErrorCode::InvalidArgument);
+        CHECK(cm::fsk_mod(bad_fsk, 4, nan_v, 8, 1600.0, true, cm::SymbolOrder::Gray, fout).code ==
+              ErrorCode::InvalidArgument);
 
         c64 ofdm_ip[16]{};
         c64 ofdm_orig[16]{};
@@ -452,8 +450,8 @@ void test_hardening_regressions() {
             ofdm_ip[i] = c64(as<f64>(i) - 7.5, as<f64>(i % 3) - 1.0);
             ofdm_orig[i] = ofdm_ip[i];
         }
-        CHECK(cm::ofdm_mod(ofdm_ip, 8, 2, 0, ofdm_ip) == cm::CommStatus::kOk);
-        CHECK(cm::ofdm_demod(ofdm_ip, 8, 2, 0, 0, ofdm_ip) == cm::CommStatus::kOk);
+        CHECK(cm::ofdm_mod(MatRef<c64>(ofdm_ip, 8, 2), 0, ofdm_ip).is_ok());
+        CHECK(cm::ofdm_demod(ofdm_ip, 0, 0, MutMatRef<c64>(ofdm_ip, 8, 2)).is_ok());
         for (usize i = 0; i < 16; ++i) {
             CHECK_NEAR(ofdm_ip[i].real(), ofdm_orig[i].real(), 1e-12);
             CHECK_NEAR(ofdm_ip[i].imag(), ofdm_orig[i].imag(), 1e-12);
@@ -461,21 +459,20 @@ void test_hardening_regressions() {
 
         const usize rsz[1] = {4};
         const f64 bad_rad[1] = {-1.0};
-        keel::Array<c64> apsk_c;
-        CHECK(cm::apsk_constellation(rsz, bad_rad, {}, apsk_c) == cm::CommStatus::kInvalidArgument);
+        CHECK(cm::apsk_constellation(rsz, bad_rad).error().code == ErrorCode::InvalidArgument);
 
         const c64 msk_s[4] = {c64(1.0, 0.0), c64(0.0, 1.0), c64(-1.0, 0.0), c64(0.0, -1.0)};
         u8 msk_b[4]{};
-        CHECK(cm::msk_demod_diff(msk_s, 1, 0.0, msk_b) == cm::CommStatus::kInvalidArgument);
+        CHECK(cm::msk_demod_diff(msk_s, 1, 0.0, msk_b).error().code == ErrorCode::InvalidArgument);
     }
 
     // 8. ber_awgn & noise_bw exactness and edge cases
     {
-        CHECK(keel::is_nan(cm::ber_awgn(5.0, cm::AwgnMod::kPsk, 1)));
-        CHECK(keel::is_nan(cm::ber_awgn(5.0, cm::AwgnMod::kQam, 2)));
-        CHECK(keel::is_nan(cm::ber_awgn(nan_v, cm::AwgnMod::kPsk, 2)));
-        CHECK_NEAR(cm::ber_awgn(inf_v, cm::AwgnMod::kPsk, 2), 0.0, 1e-15);
-        CHECK_NEAR(cm::ber_awgn(-inf_v, cm::AwgnMod::kPsk, 2), 0.5, 1e-15);
+        CHECK(keel::is_nan(cm::ber_awgn(5.0, cm::AwgnMod::Psk, 1)));
+        CHECK(keel::is_nan(cm::ber_awgn(5.0, cm::AwgnMod::Qam, 2)));
+        CHECK(keel::is_nan(cm::ber_awgn(nan_v, cm::AwgnMod::Psk, 2)));
+        CHECK_NEAR(cm::ber_awgn(inf_v, cm::AwgnMod::Psk, 2), 0.0, 1e-15);
+        CHECK_NEAR(cm::ber_awgn(-inf_v, cm::AwgnMod::Psk, 2), 0.5, 1e-15);
 
         const f64 b[3] = {0.2, 0.4, 0.2};
         const f64 a[3] = {1.0, -0.5, 0.25};
@@ -535,16 +532,16 @@ void dump_reference() {
     // 1. PSK / DPSK / PAM / QAM / modnorm
     const i32 s8[8] = {0, 1, 2, 3, 4, 5, 6, 7};
     c64 psk8_g[8]{}, psk8_b[8]{};
-    (void)cm::psk_mod(s8, 8, kPi * 0.125, cm::SymbolOrder::kGray, psk8_g);
-    (void)cm::psk_mod(s8, 8, 0.0, cm::SymbolOrder::kBinary, psk8_b);
+    (void)cm::psk_mod(s8, 8, kPi * 0.125, cm::SymbolOrder::Gray, psk8_g);
+    (void)cm::psk_mod(s8, 8, 0.0, cm::SymbolOrder::Binary, psk8_b);
     print_c64_vec("PSK8_GRAY", psk8_g);
     print_c64_vec("PSK8_BIN", psk8_b);
 
     const i32 s4[6] = {0, 3, 2, 1, 3, 0};
     c64 dpsk4[6]{}, pam4_g[6]{}, pam4_b[6]{};
-    (void)cm::dpsk_mod(s4, 4, 0.25, cm::SymbolOrder::kGray, dpsk4);
-    (void)cm::pam_mod(s4, 4, 0.3, cm::SymbolOrder::kGray, pam4_g);
-    (void)cm::pam_mod(s4, 4, 0.0, cm::SymbolOrder::kBinary, pam4_b);
+    (void)cm::dpsk_mod(s4, 4, 0.25, cm::SymbolOrder::Gray, dpsk4);
+    (void)cm::pam_mod(s4, 4, 0.3, cm::SymbolOrder::Gray, pam4_g);
+    (void)cm::pam_mod(s4, 4, 0.0, cm::SymbolOrder::Binary, pam4_b);
     print_c64_vec("DPSK4_GRAY", dpsk4);
     print_c64_vec("PAM4_GRAY", pam4_g);
     print_c64_vec("PAM4_BIN", pam4_b);
@@ -552,38 +549,38 @@ void dump_reference() {
     i32 s16[16]{};
     for (i32 i = 0; i < 16; ++i) s16[as<usize>(i)] = i;
     c64 qam16_g[16]{}, qam16_u[16]{}, qam16_b[16]{};
-    (void)cm::qam_mod(s16, 16, cm::SymbolOrder::kGray, false, qam16_g);
-    (void)cm::qam_mod(s16, 16, cm::SymbolOrder::kGray, true, qam16_u);
-    (void)cm::qam_mod(s16, 16, cm::SymbolOrder::kBinary, false, qam16_b);
+    (void)cm::qam_mod(s16, 16, cm::SymbolOrder::Gray, false, qam16_g);
+    (void)cm::qam_mod(s16, 16, cm::SymbolOrder::Gray, true, qam16_u);
+    (void)cm::qam_mod(s16, 16, cm::SymbolOrder::Binary, false, qam16_b);
     print_c64_vec("QAM16_GRAY_RAW", qam16_g);
     print_c64_vec("QAM16_GRAY_UNIT", qam16_u);
     print_c64_vec("QAM16_BIN_RAW", qam16_b);
 
     c64 pam8_g[8]{};
-    (void)cm::pam_mod(s8, 8, 0.0, cm::SymbolOrder::kGray, pam8_g);
+    (void)cm::pam_mod(s8, 8, 0.0, cm::SymbolOrder::Gray, pam8_g);
     print_c64_vec("PAM8_GRAY", pam8_g);
 
     i32 s64[64]{};
     for (i32 i = 0; i < 64; ++i) s64[as<usize>(i)] = i;
     c64 qam64_g[64]{};
-    (void)cm::qam_mod(s64, 64, cm::SymbolOrder::kGray, false, qam64_g);
+    (void)cm::qam_mod(s64, 64, cm::SymbolOrder::Gray, false, qam64_g);
     print_c64_vec("QAM64_GRAY_RAW", qam64_g);
 
     c64 fsk8_g[8 * 8]{};
-    (void)cm::fsk_mod(s8, 8, 100.0, 8, 16000.0, true, cm::SymbolOrder::kGray, fsk8_g);
+    (void)cm::fsk_mod(s8, 8, 100.0, 8, 16000.0, true, cm::SymbolOrder::Gray, fsk8_g);
     print_c64_vec("FSK8_GRAY_CONT", fsk8_g);
 
     const f64 mn_vals[2] = {
-        cm::modnorm(qam16_g, cm::NormMode::kAveragePower, 1.0),
-        cm::modnorm(qam16_g, cm::NormMode::kPeakPower, 2.0),
+        cm::modnorm(qam16_g, cm::NormMode::AveragePower, 1.0),
+        cm::modnorm(qam16_g, cm::NormMode::PeakPower, 2.0),
     };
     print_f64_vec("MODNORM_QAM16", mn_vals);
 
     // 2. Pulse shaping & companding
     f64 rrc_25[49]{}, rrc_0[49]{}, rc_50[49]{}, g_30[25]{};
-    (void)cm::rcos_design(0.25, 6, 8, cm::RcosShape::kSqrt, rrc_25);
-    (void)cm::rcos_design(0.0, 6, 8, cm::RcosShape::kSqrt, rrc_0);
-    (void)cm::rcos_design(0.5, 6, 8, cm::RcosShape::kNormal, rc_50);
+    (void)cm::rcos_design(0.25, 6, 8, cm::RcosShape::Sqrt, rrc_25);
+    (void)cm::rcos_design(0.0, 6, 8, cm::RcosShape::Sqrt, rrc_0);
+    (void)cm::rcos_design(0.5, 6, 8, cm::RcosShape::Normal, rc_50);
     (void)cm::gauss_design(0.3, 3, 8, g_30);
     print_f64_vec("RCOS_SQRT_025", rrc_25);
     print_f64_vec("RCOS_SQRT_000", rrc_0);
@@ -592,65 +589,58 @@ void dump_reference() {
 
     const f64 cx[6] = {-1.0, -0.4, -0.005, 0.0, 0.25, 0.9};
     f64 mu_c[6]{}, mu_e[6]{}, a_c[6]{}, a_e[6]{};
-    (void)cm::compand(cx, 255.0, 1.0, cm::CompandMode::kMuCompress, mu_c);
-    (void)cm::compand(mu_c, 255.0, 1.0, cm::CompandMode::kMuExpand, mu_e);
-    (void)cm::compand(cx, 87.6, 1.0, cm::CompandMode::kACompress, a_c);
-    (void)cm::compand(a_c, 87.6, 1.0, cm::CompandMode::kAExpand, a_e);
+    (void)cm::compand(cx, 255.0, 1.0, cm::CompandMode::MuCompress, mu_c);
+    (void)cm::compand(mu_c, 255.0, 1.0, cm::CompandMode::MuExpand, mu_e);
+    (void)cm::compand(cx, 87.6, 1.0, cm::CompandMode::ACompress, a_c);
+    (void)cm::compand(a_c, 87.6, 1.0, cm::CompandMode::AExpand, a_e);
     print_f64_vec("COMPAND_MU_C", mu_c);
     print_f64_vec("COMPAND_MU_E", mu_e);
     print_f64_vec("COMPAND_A_C", a_c);
     print_f64_vec("COMPAND_A_E", a_e);
 
     // 3. Block coding
-    cm::BlockCodeMatrices ham;
-    (void)cm::hammgen(3, 0, ham);
+    const auto ham = cm::hammgen(3, 0).value();
     print_u8_vec("HAMM3_H", ham.h.as_ref());
     print_u8_vec("HAMM3_G", ham.g.as_ref());
 
-    cm::CyclPolyResult cp_min, cp_all;
-    (void)cm::cyclpoly(7, 4, cm::CyclPolyMode::kMin, cp_min);
-    (void)cm::cyclpoly(7, 4, cm::CyclPolyMode::kAll, cp_all);
-    print_u8_vec("CYCLPOLY_7_4_MIN", cp_min.rows_col_major.as_ref());
-    print_u8_vec("CYCLPOLY_7_4_ALL", cp_all.rows_col_major.as_ref());
+    const auto cp_min = cm::cyclpoly(7, 4, cm::CyclPolyMode::Min).value();
+    const auto cp_all = cm::cyclpoly(7, 4, cm::CyclPolyMode::All).value();
+    print_u8_vec("CYCLPOLY_7_4_MIN", cp_min.polys.as_ref());
+    print_u8_vec("CYCLPOLY_7_4_ALL", cp_all.polys.as_ref());
 
     const u8 gp[4] = {1, 1, 0, 1};
-    cm::BlockCodeMatrices cyc_s, cyc_n;
-    (void)cm::cyclgen(7, gp, true, cyc_s);
-    (void)cm::cyclgen(7, gp, false, cyc_n);
+    const auto cyc_s = cm::cyclgen(7, gp, true).value();
+    const auto cyc_n = cm::cyclgen(7, gp, false).value();
     print_u8_vec("CYCLGEN_SYS_H", cyc_s.h.as_ref());
     print_u8_vec("CYCLGEN_SYS_G", cyc_s.g.as_ref());
     print_u8_vec("CYCLGEN_NOSYS_G", cyc_n.g.as_ref());
 
     u8 stbl[8 * 7]{};
-    (void)cm::syndtable(ham.h.as_ref(), 3, 7, stbl);
+    (void)cm::syndtable(ham.h_view(), MutMatRef<u8>(stbl, 8, 7));
     print_u8_vec("SYNDTABLE_HAMM3", stbl);
 
     // 4. Convolutional coding
     const u64 gens[2] = {6, 7};
-    cm::Trellis tr;
-    (void)cm::poly2trellis(3, gens, tr);
+    const auto tr = cm::poly2trellis(3, gens).value();
     print_u32_vec("TRELLIS_NEXT", tr.next_states.as_ref());
     print_u32_vec("TRELLIS_OUT", tr.outputs.as_ref());
     const u8 cmsg[10] = {1, 0, 1, 1, 0, 1, 0, 0, 0, 0};
     u8 cenc[20]{}, cdec[10]{};
-    (void)cm::convenc(cmsg, tr.next_states.as_ref(), tr.outputs.as_ref(), tr.num_states, 2, cenc);
+    (void)cm::convenc(cmsg, tr, cenc);
     print_u8_vec("CONVENC_6_7", cenc);
     cenc[3] ^= 1u;
-    (void)cm::vitdec_hard(cenc, tr.next_states.as_ref(), tr.outputs.as_ref(), tr.num_states, 2,
-                          true, cdec);
+    (void)cm::vitdec_hard(cenc, tr, true, cdec);
     print_u8_vec("VITDEC_6_7", cdec);
 
     // 5. Source coding (Huffman, Arithmetic, Quantiz, Lloyds, DPCM)
     const f64 hprobs[4] = {0.5, 0.25, 0.125, 0.125};
-    cm::HuffmanDict hdict;
-    (void)cm::huffman_dict(hprobs, hdict);
+    const auto hdict = cm::huffman_dict(hprobs).value();
     const f64 havglen[1] = {hdict.avg_len};
     print_f64_vec("HUFF_AVGLEN", havglen);
 
     const u64 acnts[3] = {50, 30, 20};
-    const usize aseq[8] = {1, 2, 1, 3, 2, 1, 1, 3};
-    keel::Array<u8> abits;
-    (void)cm::arith_encode(aseq, acnts, abits);
+    const usize aseq[8] = {0, 1, 0, 2, 1, 0, 0, 2};
+    const auto abits = cm::arith_encode(aseq, acnts).value();
     print_u8_vec("ARITH_BITS", abits.as_ref());
 
     const f64 qsig[5] = {-2.0, -0.5, 0.1, 0.9, 2.5};
@@ -658,8 +648,7 @@ void dump_reference() {
     const f64 qcb[4] = {-1.5, -0.5, 0.5, 1.5};
     usize qidx[5]{};
     f64 qval[5]{};
-    f64 qdist = 0.0;
-    (void)cm::quantiz(qsig, qpart, qcb, qidx, qval, qdist);
+    const f64 qdist = cm::quantiz(qsig, qpart, qcb, qidx, qval).value();
     print_usize_vec("QUANTIZ_IDX", qidx);
     print_f64_vec("QUANTIZ_VAL", qval);
     const f64 qdist_v[1] = {qdist};
@@ -667,28 +656,26 @@ void dump_reference() {
 
     f64 train[64]{};
     for (usize i = 0; i < 64; ++i) train[i] = keel::sin(0.2 * as<f64>(i));
-    cm::LloydsResult ll;
-    (void)cm::lloyds(train, {}, 4, 1e-7, ll);
+    const auto ll = cm::lloyds(train, usize{4}, 1e-7).value();
     print_f64_vec("LLOYDS_PART", ll.partition.as_ref());
     print_f64_vec("LLOYDS_CB", ll.codebook.as_ref());
 
-    cm::DpcmOptResult dopt;
-    (void)cm::dpcm_opt(train, 2, {}, 4, dopt);
+    const auto dopt = cm::dpcm_opt(train, 2, usize{4}).value();
     print_f64_vec("DPCMOPT_PRED", dopt.predictor.as_ref());
     print_f64_vec("DPCMOPT_CB", dopt.codebook.as_ref());
 
     // 6. FSK, OFDM, APSK, PM/AM/FM/SSB
     const i32 fsk_in[4] = {0, 2, 3, 1};
     c64 fsk_cont[4 * 8]{}, fsk_disc[4 * 8]{};
-    (void)cm::fsk_mod(fsk_in, 4, 100.0, 8, 1600.0, true, cm::SymbolOrder::kBinary, fsk_cont);
-    (void)cm::fsk_mod(fsk_in, 4, 100.0, 8, 1600.0, false, cm::SymbolOrder::kBinary, fsk_disc);
+    (void)cm::fsk_mod(fsk_in, 4, 100.0, 8, 1600.0, true, cm::SymbolOrder::Binary, fsk_cont);
+    (void)cm::fsk_mod(fsk_in, 4, 100.0, 8, 1600.0, false, cm::SymbolOrder::Binary, fsk_disc);
     print_c64_vec("FSK4_CONT", fsk_cont);
     print_c64_vec("FSK4_DISC", fsk_disc);
 
     c64 ofdm_in[16]{};
     for (usize i = 0; i < 16; ++i) ofdm_in[i] = c64(as<f64>(i % 4) - 1.5, as<f64>(i / 4) - 1.5);
     c64 ofdm_tx[20]{};
-    (void)cm::ofdm_mod(ofdm_in, 8, 2, 2, ofdm_tx);
+    (void)cm::ofdm_mod(MatRef<c64>(ofdm_in, 8, 2), 2, ofdm_tx);
     print_c64_vec("OFDM_TX", ofdm_tx);
 
     f64 xsig[32]{}, y_pm[32]{}, y_am[32]{}, y_fm[32]{}, y_ssb_l[32]{}, y_ssb_u[32]{};
@@ -711,13 +698,13 @@ void dump_reference() {
     print_f64_vec("QFUNC", qf_vals);
 
     const f64 ber_vals[7] = {
-        cm::ber_awgn(6.0, cm::AwgnMod::kPsk, 2),
-        cm::ber_awgn(6.0, cm::AwgnMod::kPsk, 4),
-        cm::ber_awgn(8.0, cm::AwgnMod::kPsk, 8),
-        cm::ber_awgn(10.0, cm::AwgnMod::kQam, 16),
-        cm::ber_awgn(8.0, cm::AwgnMod::kPam, 4),
-        cm::ber_awgn(6.0, cm::AwgnMod::kFsk, 2),
-        cm::ber_awgn(6.0, cm::AwgnMod::kDpsk, 2),
+        cm::ber_awgn(6.0, cm::AwgnMod::Psk, 2),
+        cm::ber_awgn(6.0, cm::AwgnMod::Psk, 4),
+        cm::ber_awgn(8.0, cm::AwgnMod::Psk, 8),
+        cm::ber_awgn(10.0, cm::AwgnMod::Qam, 16),
+        cm::ber_awgn(8.0, cm::AwgnMod::Pam, 4),
+        cm::ber_awgn(6.0, cm::AwgnMod::Fsk, 2),
+        cm::ber_awgn(6.0, cm::AwgnMod::Dpsk, 2),
     };
     print_f64_vec("BER_AWGN", ber_vals);
 

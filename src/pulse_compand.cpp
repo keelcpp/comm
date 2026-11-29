@@ -14,17 +14,17 @@ namespace {
 
 } // namespace
 
-CommStatus rcos_design(f64 beta, usize span, usize sps, RcosShape shape,
-                       MutArrayRef<f64> out) noexcept {
+Error rcos_design(f64 beta, usize span, usize sps, RcosShape shape,
+                  MutArrayRef<f64> out) noexcept {
     if (!(beta >= 0.0 && beta <= 1.0) || span == 0 || sps == 0 || out.empty() ||
         (out.size() - 1u) / sps < span) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const usize n = span * sps + 1;
 
     const f64 dt = 1.0 / as<f64>(sps);
     const f64 half = 0.5 * as<f64>(n - 1);
-    const bool rrc = (shape == RcosShape::kSqrt);
+    const bool rrc = (shape == RcosShape::Sqrt);
 
     f64 energy = 0.0;
     for (usize i = 0; i < n; ++i) {
@@ -64,13 +64,13 @@ CommStatus rcos_design(f64 beta, usize span, usize sps, RcosShape shape,
             out[i] *= inv;
         }
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus gauss_design(f64 bt, usize span, usize sps, MutArrayRef<f64> out) noexcept {
+Error gauss_design(f64 bt, usize span, usize sps, MutArrayRef<f64> out) noexcept {
     if (!(bt > 0.0) || !keel::is_finite(bt) || span == 0 || sps == 0 || out.empty() ||
         (out.size() - 1u) / sps < span) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
     const usize n = span * sps + 1;
 
@@ -92,68 +92,66 @@ CommStatus gauss_design(f64 bt, usize span, usize sps, MutArrayRef<f64> out) noe
             out[i] *= inv;
         }
     }
-    return CommStatus::kOk;
+    return Error::ok();
 }
 
-CommStatus compand(ArrayRef<f64> in, f64 param, f64 peak_v, CompandMode mode,
-                   MutArrayRef<f64> out) noexcept {
+Error compand(ArrayRef<f64> in, f64 param, f64 peak_v, CompandMode mode,
+              MutArrayRef<f64> out) noexcept {
     if (!keel::is_finite(param) || !keel::is_finite(peak_v) || !(param > 0.0) || !(peak_v > 0.0) ||
         out.size() < in.size()) {
-        return CommStatus::kInvalidArgument;
+        return ErrorCode::InvalidArgument;
     }
-    if ((mode == CompandMode::kACompress || mode == CompandMode::kAExpand) && param < 1.0) {
-        return CommStatus::kInvalidArgument;
+    if ((mode == CompandMode::ACompress || mode == CompandMode::AExpand) && param < 1.0) {
+        return ErrorCode::InvalidArgument;
     }
     const usize n = in.size();
     switch (mode) {
-        case CompandMode::kMuCompress: {
-            const f64 log_mu = keel::log1p(param);
-            for (usize i = 0; i < n; ++i) {
-                const f64 xi = in[i];
-                const f64 mag = peak_v * keel::log1p(param * keel::abs(xi) / peak_v) / log_mu;
-                out[i] = (xi >= 0.0) ? mag : -mag;
-            }
-            break;
+    case CompandMode::MuCompress: {
+        const f64 log_mu = keel::log1p(param);
+        for (usize i = 0; i < n; ++i) {
+            const f64 xi = in[i];
+            const f64 mag = peak_v * keel::log1p(param * keel::abs(xi) / peak_v) / log_mu;
+            out[i] = (xi >= 0.0) ? mag : -mag;
         }
-        case CompandMode::kMuExpand: {
-            const f64 log_mu = keel::log1p(param);
-            for (usize i = 0; i < n; ++i) {
-                const f64 yi = in[i];
-                const f64 mag = (peak_v / param) * keel::expm1(keel::abs(yi) / peak_v * log_mu);
-                out[i] = (yi >= 0.0) ? mag : -mag;
-            }
-            break;
-        }
-        case CompandMode::kACompress: {
-            const f64 one_log_a = 1.0 + keel::log(param);
-            const f64 thr = 1.0 / param;
-            for (usize i = 0; i < n; ++i) {
-                const f64 xi = in[i];
-                const f64 absx = keel::abs(xi);
-                const f64 ratio = absx / peak_v;
-                const f64 mag = (ratio <= thr)
-                                    ? ((param * absx) / one_log_a)
-                                    : (peak_v * (1.0 + keel::log(param * ratio)) / one_log_a);
-                out[i] = (xi >= 0.0) ? mag : -mag;
-            }
-            break;
-        }
-        case CompandMode::kAExpand: {
-            const f64 one_log_a = 1.0 + keel::log(param);
-            const f64 thr = 1.0 / one_log_a;
-            for (usize i = 0; i < n; ++i) {
-                const f64 yi = in[i];
-                const f64 absy = keel::abs(yi);
-                const f64 ratio = absy / peak_v;
-                const f64 mag = (ratio <= thr)
-                                    ? (absy * one_log_a / param)
-                                    : (peak_v * keel::exp(one_log_a * ratio - 1.0) / param);
-                out[i] = (yi >= 0.0) ? mag : -mag;
-            }
-            break;
-        }
+        break;
     }
-    return CommStatus::kOk;
+    case CompandMode::MuExpand: {
+        const f64 log_mu = keel::log1p(param);
+        for (usize i = 0; i < n; ++i) {
+            const f64 yi = in[i];
+            const f64 mag = (peak_v / param) * keel::expm1(keel::abs(yi) / peak_v * log_mu);
+            out[i] = (yi >= 0.0) ? mag : -mag;
+        }
+        break;
+    }
+    case CompandMode::ACompress: {
+        const f64 one_log_a = 1.0 + keel::log(param);
+        const f64 thr = 1.0 / param;
+        for (usize i = 0; i < n; ++i) {
+            const f64 xi = in[i];
+            const f64 absx = keel::abs(xi);
+            const f64 ratio = absx / peak_v;
+            const f64 mag = (ratio <= thr) ? ((param * absx) / one_log_a)
+                                           : (peak_v * (1.0 + keel::log(param * ratio)) / one_log_a);
+            out[i] = (xi >= 0.0) ? mag : -mag;
+        }
+        break;
+    }
+    case CompandMode::AExpand: {
+        const f64 one_log_a = 1.0 + keel::log(param);
+        const f64 thr = 1.0 / one_log_a;
+        for (usize i = 0; i < n; ++i) {
+            const f64 yi = in[i];
+            const f64 absy = keel::abs(yi);
+            const f64 ratio = absy / peak_v;
+            const f64 mag = (ratio <= thr) ? (absy * one_log_a / param)
+                                           : (peak_v * keel::exp(one_log_a * ratio - 1.0) / param);
+            out[i] = (yi >= 0.0) ? mag : -mag;
+        }
+        break;
+    }
+    }
+    return Error::ok();
 }
 
 } // namespace keel::comm
