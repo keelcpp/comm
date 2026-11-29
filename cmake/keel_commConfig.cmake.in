@@ -7,4 +7,8 @@ find_dependency(keel_signal)
 
 include("${CMAKE_CURRENT_LIST_DIR}/keel_commTargets.cmake")
 
+if(TARGET keel::keel_comm AND NOT TARGET keel::comm)
+    add_library(keel::comm ALIAS keel::keel_comm)
+endif()
+
 check_required_components(keel_comm)

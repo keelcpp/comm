@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.20)
+﻿cmake_minimum_required(VERSION 3.20)
 project(keel_comm VERSION 0.1.0 LANGUAGES CXX)
 
 option(KEEL_COMM_NO_EXCEPTIONS_RTTI "Compile keel_comm without C++ exceptions and RTTI" OFF)
@@ -18,7 +18,7 @@ if(NOT TARGET keel::keel)
     FetchContent_Declare(
         keel
         GIT_REPOSITORY https://github.com/keelcpp/keel.git
-        GIT_TAG        4b37783925fe7af7a64daaff90f268df267fbbf3
+        GIT_TAG        6876f283faa9afaa1fb41023b3ff830aaf873b41
     )
     FetchContent_MakeAvailable(keel)
 endif()
@@ -38,7 +38,7 @@ if(NOT TARGET keel::fft)
     FetchContent_Declare(
         keel_fft
         GIT_REPOSITORY https://github.com/keelcpp/fft.git
-        GIT_TAG        739550655dfea621d6f666d189ce3bc0ed49efa5
+        GIT_TAG        dbeb5d4c47f824959f1ef5f6077aa07821684060
     )
     FetchContent_MakeAvailable(keel_fft)
 endif()
@@ -58,7 +58,7 @@ if(NOT TARGET keel::signal)
     FetchContent_Declare(
         keel_signal
         GIT_REPOSITORY https://github.com/keelcpp/signal.git
-        GIT_TAG        1f09ab4b3b668c10c9ed7ec94adc514c91f0e354
+        GIT_TAG        bcf406377f0c24d34b04e7d87fff3cd4439a989c
     )
     FetchContent_MakeAvailable(keel_signal)
 endif()
