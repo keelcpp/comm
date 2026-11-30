@@ -86,8 +86,8 @@ struct ErrorStats {
                               bool unit_power, MutArrayRef<i32> out) noexcept;
 
 // Normalization scale factor so constellation achieves `target_power`.
-[[nodiscard]] f64 modnorm(ArrayRef<c64> ref_constellation, NormMode mode,
-                          f64 target_power = 1.0) noexcept;
+[[nodiscard]] Result<f64> modnorm(ArrayRef<c64> ref_constellation, NormMode mode,
+                                  f64 target_power = 1.0) noexcept;
 
 // M-FSK baseband modulation & non-coherent matched-filter demodulation.
 // `fsk_mod` writes `symbols.size() * nsamp` complex samples.
@@ -165,13 +165,13 @@ struct ErrorStats {
 [[nodiscard]] Error descramble(ByteRef in_bits, ByteRef poly, MutByteRef state,
                                MutByteRef out_bits) noexcept;
 
-// Bit error count and ratio between non-negative integer symbol streams `a` and `b`.
+// Bit error count and ratio between non-negative integer symbol streams `a` and `b` (`a.size() == b.size()`).
 // If `bits_per_symbol <= 0`, automatically selects minimal bit width covering max(a, b).
-[[nodiscard]] ErrorStats bit_error_rate(ArrayRef<u64> a, ArrayRef<u64> b,
-                                        i32 bits_per_symbol = 0) noexcept;
+[[nodiscard]] Result<ErrorStats> bit_error_rate(ArrayRef<u64> a, ArrayRef<u64> b,
+                                                i32 bits_per_symbol = 0) noexcept;
 
-// Symbol error count and ratio between `a` and `b`.
-[[nodiscard]] ErrorStats sym_error_rate(ArrayRef<f64> a, ArrayRef<f64> b) noexcept;
+// Symbol error count and ratio between `a` and `b` (`a.size() == b.size()`).
+[[nodiscard]] Result<ErrorStats> sym_error_rate(ArrayRef<f64> a, ArrayRef<f64> b) noexcept;
 
 // ============================================================================
 // Linear Block Coding (GF(2))
@@ -183,6 +183,11 @@ struct BlockCodeMatrices {
     usize n = 0;
     usize k = 0;
 
+    BlockCodeMatrices() noexcept = default;
+    explicit BlockCodeMatrices(Allocator* alloc) noexcept : h(alloc), g(alloc) {}
+    BlockCodeMatrices(Array<u8> h_in, Array<u8> g_in, usize n_in, usize k_in) noexcept
+        : h(keel::move(h_in)), g(keel::move(g_in)), n(n_in), k(k_in) {}
+
     [[nodiscard]] MatRef<u8> h_view() const noexcept { return MatRef<u8>(h.as_ref(), n - k, n); }
     [[nodiscard]] MatRef<u8> g_view() const noexcept { return MatRef<u8>(g.as_ref(), k, n); }
 };
@@ -191,6 +196,11 @@ struct CyclPolyResult {
     Array<u8> polys; // num_polys x poly_len column-major (0/1)
     usize num_polys = 0;
     usize poly_len = 0;
+
+    CyclPolyResult() noexcept = default;
+    explicit CyclPolyResult(Allocator* alloc) noexcept : polys(alloc) {}
+    CyclPolyResult(Array<u8> polys_in, usize num_polys_in, usize poly_len_in) noexcept
+        : polys(keel::move(polys_in)), num_polys(num_polys_in), poly_len(poly_len_in) {}
 
     [[nodiscard]] MatRef<u8> view() const noexcept {
         return MatRef<u8>(polys.as_ref(), num_polys, poly_len);
@@ -243,6 +253,16 @@ struct Trellis {
     Array<u32> next_states; // num_states x num_input_symbols (column-major)
     Array<u32> outputs;     // num_states x num_input_symbols (column-major)
 
+    Trellis() noexcept = default;
+    explicit Trellis(Allocator* alloc) noexcept : next_states(alloc), outputs(alloc) {}
+    Trellis(usize num_in, usize num_out, usize states, Array<u32> next_in,
+            Array<u32> out_in) noexcept
+        : num_input_symbols(num_in),
+          num_output_symbols(num_out),
+          num_states(states),
+          next_states(keel::move(next_in)),
+          outputs(keel::move(out_in)) {}
+
     [[nodiscard]] MatRef<u32> next_states_view() const noexcept {
         return MatRef<u32>(next_states.as_ref(), num_states, num_input_symbols);
     }
@@ -275,6 +295,11 @@ struct HuffmanDict {
     Array<u32> offsets; // length K + 1; symbol i code is bits[offsets[i] .. offsets[i+1])
     Array<u8> bits;     // concatenated 0/1 code bits
     f64 avg_len = 0.0;
+
+    HuffmanDict() noexcept = default;
+    explicit HuffmanDict(Allocator* alloc) noexcept : offsets(alloc), bits(alloc) {}
+    HuffmanDict(Array<u32> offsets_in, Array<u8> bits_in, f64 avg_len_in) noexcept
+        : offsets(keel::move(offsets_in)), bits(keel::move(bits_in)), avg_len(avg_len_in) {}
 };
 
 struct LloydsResult {
@@ -282,12 +307,28 @@ struct LloydsResult {
     Array<f64> codebook;  // length K
     f64 distortion = 0.0;
     f64 rel_distortion = 0.0;
+
+    LloydsResult() noexcept = default;
+    explicit LloydsResult(Allocator* alloc) noexcept : partition(alloc), codebook(alloc) {}
+    LloydsResult(Array<f64> part_in, Array<f64> cb_in, f64 dist_in, f64 rel_dist_in) noexcept
+        : partition(keel::move(part_in)),
+          codebook(keel::move(cb_in)),
+          distortion(dist_in),
+          rel_distortion(rel_dist_in) {}
 };
 
 struct DpcmOptResult {
     Array<f64> predictor; // length order + 1, predictor[0] == 0
     Array<f64> partition; // empty if no quantizer requested
     Array<f64> codebook;  // empty if no quantizer requested
+
+    DpcmOptResult() noexcept = default;
+    explicit DpcmOptResult(Allocator* alloc) noexcept
+        : predictor(alloc), partition(alloc), codebook(alloc) {}
+    DpcmOptResult(Array<f64> pred_in, Array<f64> part_in, Array<f64> cb_in) noexcept
+        : predictor(keel::move(pred_in)),
+          partition(keel::move(part_in)),
+          codebook(keel::move(cb_in)) {}
 };
 
 [[nodiscard]] Result<HuffmanDict> huffman_dict(ArrayRef<f64> probs, Allocator* alloc = nullptr);
@@ -361,9 +402,10 @@ enum class AwgnMod : u8 {
 };
 
 // Analytical BER in AWGN for `ebno_db` (dB), modulation family `mod`, and constellation size `order`.
-[[nodiscard]] f64 ber_awgn(f64 ebno_db, AwgnMod mod, i32 order) noexcept;
+[[nodiscard]] Result<f64> ber_awgn(f64 ebno_db, AwgnMod mod, i32 order) noexcept;
 
 // Equivalent noise bandwidth of discrete filter H(z) = B(z) / A(z) sampled over `n_samp` points.
-[[nodiscard]] f64 noise_bw(ArrayRef<f64> num, ArrayRef<f64> den, i32 n_samp, f64 fs) noexcept;
+[[nodiscard]] Result<f64> noise_bw(ArrayRef<f64> b, ArrayRef<f64> a, i32 n_samp = 1024,
+                                   f64 fs = 1.0) noexcept;
 
 } // namespace keel::comm

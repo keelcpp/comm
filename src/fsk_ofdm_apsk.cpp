@@ -127,7 +127,8 @@ Error ofdm_mod(MatRef<c64> in, usize cplen, MutArrayRef<c64> out, Allocator* all
 
     for (usize s = 0; s < nsym; ++s) {
         for (usize i = 0; i < nfft; ++i) buf[i] = src[s * nfft + i];
-        keel::fft::ifft_1d_inplace(buf.as_mut_ref());
+        KEEL_TRY(keel::fft::ifft_1d_inplace(
+            buf.as_mut_ref(), keel::fft::FftNormalization::Backward, scratch.allocator()));
 
         const usize dst_off = s * out_per_sym;
         for (usize i = 0; i < cplen; ++i) {
@@ -168,7 +169,8 @@ Error ofdm_demod(ArrayRef<c64> in, usize cplen, usize sym_offset, MutMatRef<c64>
     for (usize s = 0; s < nsym; ++s) {
         const usize src_off = s * out_per_sym + sym_offset;
         for (usize i = 0; i < nfft; ++i) buf[i] = src[src_off + i];
-        keel::fft::fft_1d_inplace(buf.as_mut_ref());
+        KEEL_TRY(keel::fft::fft_1d_inplace(
+            buf.as_mut_ref(), keel::fft::FftNormalization::Backward, scratch.allocator()));
         for (usize i = 0; i < nfft; ++i) out_ptr[s * nfft + i] = buf[i];
     }
     return Error::ok();

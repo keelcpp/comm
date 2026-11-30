@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.21)
 project(keel_comm VERSION 0.1.0 LANGUAGES CXX)
 
 option(KEEL_COMM_NO_EXCEPTIONS_RTTI "Compile keel_comm without C++ exceptions and RTTI" OFF)
@@ -18,7 +18,7 @@ if(NOT TARGET keel::keel)
     FetchContent_Declare(
         keel
         GIT_REPOSITORY https://github.com/keelcpp/keel.git
-        GIT_TAG        cb3ae76d5e77343d164c51ddd2240ed1b891df9c
+        GIT_TAG        [main 09b2db0] Standardize keel core API 1.0  16 files changed, 202 insertions(+), 229 deletions(-) PUSHED keel -> 09b2db03456bb1ca0f59d2fdd08c4ba3b3ed7623 09b2db03456bb1ca0f59d2fdd08c4ba3b3ed7623
     )
     FetchContent_MakeAvailable(keel)
 endif()
@@ -38,7 +38,7 @@ if(NOT TARGET keel::fft)
     FetchContent_Declare(
         keel_fft
         GIT_REPOSITORY https://github.com/keelcpp/fft.git
-        GIT_TAG        40810b4181cd164c183b80f235ee613bbc695289
+        GIT_TAG        [main 2a3f35b] Standardize keel::fft API 1.0 and update upstream GIT_TAG  6 files changed, 1662 insertions(+), 1020 deletions(-) PUSHED fft -> 2a3f35b3d1daabf838ef66c3435bce065feb1263 2a3f35b3d1daabf838ef66c3435bce065feb1263
     )
     FetchContent_MakeAvailable(keel_fft)
 endif()
@@ -52,13 +52,16 @@ if(NOT TARGET keel::signal)
     if(KEEL_COMM_NO_EXCEPTIONS_RTTI)
         set(KEEL_SIGNAL_NO_EXCEPTIONS_RTTI ON CACHE BOOL "" FORCE)
     endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../poly/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL_POLY)
+        set(FETCHCONTENT_SOURCE_DIR_KEEL_POLY "${CMAKE_CURRENT_SOURCE_DIR}/../poly" CACHE PATH "Local keel_poly checkout")
+    endif()
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../signal/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL_SIGNAL)
         set(FETCHCONTENT_SOURCE_DIR_KEEL_SIGNAL "${CMAKE_CURRENT_SOURCE_DIR}/../signal" CACHE PATH "Local keel_signal checkout")
     endif()
     FetchContent_Declare(
         keel_signal
         GIT_REPOSITORY https://github.com/keelcpp/signal.git
-        GIT_TAG        62077baecb4efc41ec75d46dd9d1adfb7657f2dd
+        GIT_TAG        [main 1c91ab3] Standardize keel::signal API 1.0 and update upstream GIT_TAGs  17 files changed, 353 insertions(+), 163 deletions(-) PUSHED signal -> 1c91ab34ea0dea842e208703cfc32896550e893e 1c91ab34ea0dea842e208703cfc32896550e893e
     )
     FetchContent_MakeAvailable(keel_signal)
 endif()
@@ -103,6 +106,10 @@ else()
     if(KEEL_COMM_NO_EXCEPTIONS_RTTI)
         target_compile_options(keel_comm PUBLIC -fno-exceptions -fno-rtti)
     endif()
+endif()
+
+if(KEEL_COMM_BUILD_TESTS)
+    enable_testing()
 endif()
 
 if(COMMAND keel_enforce_guidelines)

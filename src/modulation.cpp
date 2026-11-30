@@ -230,24 +230,25 @@ Error qam_demod(ArrayRef<c64> samples, i32 order, SymbolOrder mapping, bool unit
     return Error::ok();
 }
 
-f64 modnorm(ArrayRef<c64> ref_constellation, NormMode mode, f64 target_power) noexcept {
-    if (!keel::is_finite(target_power) || target_power < 0.0) {
-        return Limits<f64>::quiet_nan();
+Result<f64> modnorm(ArrayRef<c64> ref_constellation, NormMode mode, f64 target_power) noexcept {
+    if (!keel::is_finite(target_power) || target_power < 0.0 ||
+        (mode != NormMode::AveragePower && mode != NormMode::PeakPower)) {
+        return ErrorCode::InvalidArgument;
     }
     const usize n = ref_constellation.size();
-    if (n == 0) return 1.0;
+    if (n == 0) return ErrorCode::InvalidArgument;
 
     f64 scale = 0.0;
     for (usize i = 0; i < n; ++i) {
         const f64 ar = keel::abs(ref_constellation[i].real());
         const f64 ai = keel::abs(ref_constellation[i].imag());
         if (!keel::is_finite(ar) || !keel::is_finite(ai)) {
-            return Limits<f64>::quiet_nan();
+            return ErrorCode::InvalidArgument;
         }
         const f64 m = keel::max(ar, ai);
         if (m > scale) scale = m;
     }
-    if (scale == 0.0) return 1.0;
+    if (scale == 0.0) return ErrorCode::InvalidArgument;
     const f64 inv_scale = 1.0 / scale;
 
     if (mode == NormMode::AveragePower) {

@@ -71,8 +71,12 @@ Error descramble(ByteRef in_bits, ByteRef poly, MutByteRef state, MutByteRef out
     return Error::ok();
 }
 
-ErrorStats bit_error_rate(ArrayRef<u64> a, ArrayRef<u64> b, i32 bits_per_symbol) noexcept {
-    const usize n = keel::min(a.size(), b.size());
+Result<ErrorStats> bit_error_rate(ArrayRef<u64> a, ArrayRef<u64> b,
+                                  i32 bits_per_symbol) noexcept {
+    if (a.size() != b.size() || bits_per_symbol > 64) {
+        return ErrorCode::InvalidArgument;
+    }
+    const usize n = a.size();
     if (n == 0) {
         return ErrorStats{0, 0.0};
     }
@@ -96,13 +100,19 @@ ErrorStats bit_error_rate(ArrayRef<u64> a, ArrayRef<u64> b, i32 bits_per_symbol)
     return ErrorStats{total, ratio};
 }
 
-ErrorStats sym_error_rate(ArrayRef<f64> a, ArrayRef<f64> b) noexcept {
-    const usize n = keel::min(a.size(), b.size());
+Result<ErrorStats> sym_error_rate(ArrayRef<f64> a, ArrayRef<f64> b) noexcept {
+    if (a.size() != b.size()) {
+        return ErrorCode::InvalidArgument;
+    }
+    const usize n = a.size();
     if (n == 0) {
         return ErrorStats{0, 0.0};
     }
     u64 count = 0;
     for (usize i = 0; i < n; ++i) {
+        if (keel::is_nan(a[i]) || keel::is_nan(b[i])) {
+            return ErrorCode::InvalidArgument;
+        }
         if (a[i] != b[i]) {
             ++count;
         }

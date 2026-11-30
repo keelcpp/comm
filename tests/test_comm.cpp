@@ -70,7 +70,7 @@ void test_modulation() {
     CHECK_NEAR(avg_p / 16.0, 1.0, 1e-13);
 
     // modnorm
-    CHECK_NEAR(cm::modnorm(qmod, cm::NormMode::AveragePower, 1.0), 1.0, 1e-13);
+    CHECK_NEAR(cm::modnorm(qmod, cm::NormMode::AveragePower, 1.0).value(), 1.0, 1e-13);
 }
 
 void test_pulse_and_compand() {
@@ -121,15 +121,19 @@ void test_scrambler_and_errors() {
     // BER & SER
     const u64 a[4] = {0b000, 0b101, 0b111, 0b010};
     const u64 b[4] = {0b001, 0b101, 0b011, 0b010};
-    const cm::ErrorStats ber = cm::bit_error_rate(a, b, 3);
+    const cm::ErrorStats ber = cm::bit_error_rate(a, b, 3).value();
     CHECK(ber.count == 2);
     CHECK_NEAR(ber.ratio, 2.0 / 12.0, 1e-15);
+    const u64 short_b[2] = {0, 0};
+    CHECK(cm::bit_error_rate(a, short_b, 3).error().code == ErrorCode::InvalidArgument);
 
     const f64 fa[4] = {1.0, 2.0, 3.0, 4.0};
     const f64 fb[4] = {1.0, 9.0, 3.0, 4.0};
-    const cm::ErrorStats ser = cm::sym_error_rate(fa, fb);
+    const cm::ErrorStats ser = cm::sym_error_rate(fa, fb).value();
     CHECK(ser.count == 1);
     CHECK_NEAR(ser.ratio, 0.25, 1e-15);
+    const f64 short_fb[2] = {1.0, 2.0};
+    CHECK(cm::sym_error_rate(fa, short_fb).error().code == ErrorCode::InvalidArgument);
 }
 
 void test_block_coding() {
@@ -325,11 +329,11 @@ void test_mil188_and_channel() {
         for (usize k = 0; k < keel::as<usize>(m); ++k) CHECK(rec[k] == syms[k]);
     }
     CHECK_NEAR(cm::qfunc(0.0), 0.5, 1e-12);
-    CHECK(cm::ber_awgn(10.0, cm::AwgnMod::Psk, 2) < 1e-5);
-    CHECK(cm::ber_awgn(10.0, cm::AwgnMod::Qam, 16) < 0.01);
+    CHECK(cm::ber_awgn(10.0, cm::AwgnMod::Psk, 2).value() < 1e-5);
+    CHECK(cm::ber_awgn(10.0, cm::AwgnMod::Qam, 16).value() < 0.01);
     const f64 b[1] = {1.0};
     const f64 a[1] = {1.0};
-    CHECK_NEAR(cm::noise_bw(b, a, 256, 1000.0), 1000.0, 1e-9);
+    CHECK_NEAR(cm::noise_bw(b, a, 256, 1000.0).value(), 1000.0, 1e-9);
 }
 
 void test_hardening_regressions() {
@@ -404,10 +408,12 @@ void test_hardening_regressions() {
         CHECK(out_i[0] >= 0 && out_i[0] < 16 && out_i[1] >= 0 && out_i[1] < 16);
 
         const c64 big_c[2] = {c64(1e200, 0.0), c64(0.0, -1e200)};
-        CHECK_NEAR(cm::modnorm(big_c, cm::NormMode::AveragePower, 1.0), 1e-200, 1e-212);
-        CHECK_NEAR(cm::modnorm(big_c, cm::NormMode::PeakPower, 4.0), 2e-200, 1e-212);
-        CHECK(keel::is_nan(cm::modnorm(big_c, cm::NormMode::AveragePower, -1.0)));
-        CHECK(keel::is_nan(cm::modnorm(big_c, cm::NormMode::AveragePower, nan_v)));
+        CHECK_NEAR(cm::modnorm(big_c, cm::NormMode::AveragePower, 1.0).value(), 1e-200, 1e-212);
+        CHECK_NEAR(cm::modnorm(big_c, cm::NormMode::PeakPower, 4.0).value(), 2e-200, 1e-212);
+        CHECK(cm::modnorm(big_c, cm::NormMode::AveragePower, -1.0).error().code ==
+              ErrorCode::InvalidArgument);
+        CHECK(cm::modnorm(big_c, cm::NormMode::AveragePower, nan_v).error().code ==
+              ErrorCode::InvalidArgument);
     }
 
     // 5. Block & conv coding bounds
@@ -468,18 +474,18 @@ void test_hardening_regressions() {
 
     // 8. ber_awgn & noise_bw exactness and edge cases
     {
-        CHECK(keel::is_nan(cm::ber_awgn(5.0, cm::AwgnMod::Psk, 1)));
-        CHECK(keel::is_nan(cm::ber_awgn(5.0, cm::AwgnMod::Qam, 2)));
-        CHECK(keel::is_nan(cm::ber_awgn(nan_v, cm::AwgnMod::Psk, 2)));
-        CHECK_NEAR(cm::ber_awgn(inf_v, cm::AwgnMod::Psk, 2), 0.0, 1e-15);
-        CHECK_NEAR(cm::ber_awgn(-inf_v, cm::AwgnMod::Psk, 2), 0.5, 1e-15);
+        CHECK(cm::ber_awgn(5.0, cm::AwgnMod::Psk, 1).error().code == ErrorCode::InvalidArgument);
+        CHECK(cm::ber_awgn(5.0, cm::AwgnMod::Qam, 2).error().code == ErrorCode::InvalidArgument);
+        CHECK(cm::ber_awgn(nan_v, cm::AwgnMod::Psk, 2).error().code == ErrorCode::InvalidArgument);
+        CHECK_NEAR(cm::ber_awgn(inf_v, cm::AwgnMod::Psk, 2).value(), 0.0, 1e-15);
+        CHECK_NEAR(cm::ber_awgn(-inf_v, cm::AwgnMod::Psk, 2).value(), 0.5, 1e-15);
 
         const f64 b[3] = {0.2, 0.4, 0.2};
         const f64 a[3] = {1.0, -0.5, 0.25};
-        CHECK_NEAR(cm::noise_bw(b, a, 256, 1000.0), 406.25, 1e-11);
-        CHECK_NEAR(cm::noise_bw(b, {}, 256, 1000.0), 0.0, 1e-15);
-        CHECK(keel::is_nan(cm::noise_bw(b, a, 256, -1.0)));
-        CHECK(keel::is_nan(cm::noise_bw(b, a, 256, nan_v)));
+        CHECK_NEAR(cm::noise_bw(b, a, 256, 1000.0).value(), 406.25, 1e-11);
+        CHECK(cm::noise_bw(b, {}, 256, 1000.0).error().code == ErrorCode::InvalidArgument);
+        CHECK(cm::noise_bw(b, a, 256, -1.0).error().code == ErrorCode::InvalidArgument);
+        CHECK(cm::noise_bw(b, a, 256, nan_v).error().code == ErrorCode::InvalidArgument);
     }
 }
 
@@ -571,8 +577,8 @@ void dump_reference() {
     print_c64_vec("FSK8_GRAY_CONT", fsk8_g);
 
     const f64 mn_vals[2] = {
-        cm::modnorm(qam16_g, cm::NormMode::AveragePower, 1.0),
-        cm::modnorm(qam16_g, cm::NormMode::PeakPower, 2.0),
+        cm::modnorm(qam16_g, cm::NormMode::AveragePower, 1.0).value(),
+        cm::modnorm(qam16_g, cm::NormMode::PeakPower, 2.0).value(),
     };
     print_f64_vec("MODNORM_QAM16", mn_vals);
 
@@ -698,13 +704,13 @@ void dump_reference() {
     print_f64_vec("QFUNC", qf_vals);
 
     const f64 ber_vals[7] = {
-        cm::ber_awgn(6.0, cm::AwgnMod::Psk, 2),
-        cm::ber_awgn(6.0, cm::AwgnMod::Psk, 4),
-        cm::ber_awgn(8.0, cm::AwgnMod::Psk, 8),
-        cm::ber_awgn(10.0, cm::AwgnMod::Qam, 16),
-        cm::ber_awgn(8.0, cm::AwgnMod::Pam, 4),
-        cm::ber_awgn(6.0, cm::AwgnMod::Fsk, 2),
-        cm::ber_awgn(6.0, cm::AwgnMod::Dpsk, 2),
+        cm::ber_awgn(6.0, cm::AwgnMod::Psk, 2).value(),
+        cm::ber_awgn(6.0, cm::AwgnMod::Psk, 4).value(),
+        cm::ber_awgn(8.0, cm::AwgnMod::Psk, 8).value(),
+        cm::ber_awgn(10.0, cm::AwgnMod::Qam, 16).value(),
+        cm::ber_awgn(8.0, cm::AwgnMod::Pam, 4).value(),
+        cm::ber_awgn(6.0, cm::AwgnMod::Fsk, 2).value(),
+        cm::ber_awgn(6.0, cm::AwgnMod::Dpsk, 2).value(),
     };
     print_f64_vec("BER_AWGN", ber_vals);
 
@@ -713,8 +719,8 @@ void dump_reference() {
     const f64 nb_b2[4] = {0.25, 0.25, 0.25, 0.25};
     const f64 nb_a2[1] = {1.0};
     const f64 nb_vals[2] = {
-        cm::noise_bw(nb_b1, nb_a1, 256, 1000.0),
-        cm::noise_bw(nb_b2, nb_a2, 256, 800.0),
+        cm::noise_bw(nb_b1, nb_a1, 256, 1000.0).value(),
+        cm::noise_bw(nb_b2, nb_a2, 256, 800.0).value(),
     };
     print_f64_vec("NOISE_BW", nb_vals);
 }

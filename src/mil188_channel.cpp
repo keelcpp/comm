@@ -182,9 +182,9 @@ Error mil188_qam_demod(ArrayRef<c64> samples, i32 order, MutArrayRef<i32> out) n
 
 f64 qfunc(f64 x) noexcept { return 0.5 * erfc(x * kInvSqrt2); }
 
-f64 ber_awgn(f64 ebno_db, AwgnMod mod, i32 order) noexcept {
+Result<f64> ber_awgn(f64 ebno_db, AwgnMod mod, i32 order) noexcept {
     if (is_nan(ebno_db) || order < 2) {
-        return Limits<f64>::quiet_nan();
+        return ErrorCode::InvalidArgument;
     }
     const f64 ebno = pow(10.0, ebno_db / 10.0);
     const f64 md = as<f64>(order);
@@ -199,7 +199,7 @@ f64 ber_awgn(f64 ebno_db, AwgnMod mod, i32 order) noexcept {
     }
     case AwgnMod::Qam: {
         if (order < 4) {
-            return Limits<f64>::quiet_nan();
+            return ErrorCode::InvalidArgument;
         }
         const f64 k = log2(md);
         const f64 rt = sqrt(md);
@@ -216,18 +216,18 @@ f64 ber_awgn(f64 ebno_db, AwgnMod mod, i32 order) noexcept {
     case AwgnMod::Dpsk:
         return 0.5 * exp(-ebno);
     }
-    return Limits<f64>::quiet_nan();
+    return ErrorCode::InvalidArgument;
 }
 
-f64 noise_bw(ArrayRef<f64> num, ArrayRef<f64> den, i32 n_samp, f64 fs) noexcept {
-    if (!is_finite(fs) || fs < 0.0) {
-        return Limits<f64>::quiet_nan();
+Result<f64> noise_bw(ArrayRef<f64> b, ArrayRef<f64> a, i32 n_samp, f64 fs) noexcept {
+    if (b.empty() || a.empty() || n_samp <= 0 || !is_finite(fs) || !(fs > 0.0)) {
+        return ErrorCode::InvalidArgument;
     }
-    if (num.empty() || den.empty() || fs == 0.0) {
-        return 0.0;
+    for (usize i = 0; i < b.size(); ++i) {
+        if (!is_finite(b[i])) return ErrorCode::InvalidArgument;
     }
-    if (n_samp <= 0) {
-        n_samp = 1024;
+    for (usize i = 0; i < a.size(); ++i) {
+        if (!is_finite(a[i])) return ErrorCode::InvalidArgument;
     }
     f64 h0_2 = 0.0;
     f64 h_max2 = 0.0;
@@ -239,13 +239,13 @@ f64 noise_bw(ArrayRef<f64> num, ArrayRef<f64> den, i32 n_samp, f64 fs) noexcept 
         c64 np(0.0, 0.0);
         c64 dp(0.0, 0.0);
         c64 zk(1.0, 0.0);
-        for (usize i = 0; i < num.size(); ++i) {
-            np += num[i] * zk;
+        for (usize i = 0; i < b.size(); ++i) {
+            np += b[i] * zk;
             zk *= z;
         }
         zk = c64(1.0, 0.0);
-        for (usize i = 0; i < den.size(); ++i) {
-            dp += den[i] * zk;
+        for (usize i = 0; i < a.size(); ++i) {
+            dp += a[i] * zk;
             zk *= z;
         }
         const f64 h2 = (abs(dp) > 0.0) ? norm(np / dp) : 0.0;
