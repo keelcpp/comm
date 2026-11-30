@@ -168,7 +168,7 @@ Result<LloydsResult> lloyds_impl(ArrayRef<f64> training, ArrayRef<f64> init_code
         keel::sort(partition.as_mut_ref());
     };
     auto classify = [&]() {
-        (void)quantiz_index(training, partition.as_ref(), bins.as_mut_ref());
+        KEEL_ASSERT(quantiz_index(training, partition.as_ref(), bins.as_mut_ref()).is_ok());
     };
     auto calc_distor = [&]() -> f64 {
         f64 sse = 0.0;

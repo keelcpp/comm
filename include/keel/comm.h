@@ -188,8 +188,8 @@ struct BlockCodeMatrices {
     BlockCodeMatrices(Array<u8> h_in, Array<u8> g_in, usize n_in, usize k_in) noexcept
         : h(keel::move(h_in)), g(keel::move(g_in)), n(n_in), k(k_in) {}
 
-    [[nodiscard]] MatRef<u8> h_view() const noexcept { return MatRef<u8>(h.as_ref(), n - k, n); }
-    [[nodiscard]] MatRef<u8> g_view() const noexcept { return MatRef<u8>(g.as_ref(), k, n); }
+    [[nodiscard]] MatRef<u8> h_view() const noexcept KEEL_LIFETIMEBOUND { return MatRef<u8>(h.as_ref(), n - k, n); }
+    [[nodiscard]] MatRef<u8> g_view() const noexcept KEEL_LIFETIMEBOUND { return MatRef<u8>(g.as_ref(), k, n); }
 };
 
 struct CyclPolyResult {
@@ -202,7 +202,7 @@ struct CyclPolyResult {
     CyclPolyResult(Array<u8> polys_in, usize num_polys_in, usize poly_len_in) noexcept
         : polys(keel::move(polys_in)), num_polys(num_polys_in), poly_len(poly_len_in) {}
 
-    [[nodiscard]] MatRef<u8> view() const noexcept {
+    [[nodiscard]] MatRef<u8> view() const noexcept KEEL_LIFETIMEBOUND {
         return MatRef<u8>(polys.as_ref(), num_polys, poly_len);
     }
 };
@@ -263,10 +263,10 @@ struct Trellis {
           next_states(keel::move(next_in)),
           outputs(keel::move(out_in)) {}
 
-    [[nodiscard]] MatRef<u32> next_states_view() const noexcept {
+    [[nodiscard]] MatRef<u32> next_states_view() const noexcept KEEL_LIFETIMEBOUND {
         return MatRef<u32>(next_states.as_ref(), num_states, num_input_symbols);
     }
-    [[nodiscard]] MatRef<u32> outputs_view() const noexcept {
+    [[nodiscard]] MatRef<u32> outputs_view() const noexcept KEEL_LIFETIMEBOUND {
         return MatRef<u32>(outputs.as_ref(), num_states, num_input_symbols);
     }
 };

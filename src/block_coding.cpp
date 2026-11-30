@@ -54,7 +54,8 @@ PolyQr poly_div_mod(ByteRef a_in, ByteRef b, Allocator* alloc) {
 }
 
 Array<u8> shift_matrix_col_major(ByteRef row_in, usize rows, usize n, Allocator* alloc) {
-    Array<u8> row = Array<u8>::from(row_in, alloc);
+    ArenaTemp scratch = get_scratch(alloc);
+    Array<u8> row = Array<u8>::from(row_in, scratch.allocator());
     Array<u8> out(rows * n, 0u, alloc);
     for (usize r = 0; r < rows; ++r) {
         for (usize c = 0; c < n; ++c) {
