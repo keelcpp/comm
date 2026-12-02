@@ -1,10 +1,12 @@
-#include "keel/comm.h"
+#include "stem/comm.h"
 
 #include "keel/arena.h"
 #include "keel/array.h"
 #include "keel/math.h"
 
-namespace keel::comm {
+using namespace keel;
+
+namespace stem::comm {
 
 namespace {
 
@@ -239,4 +241,4 @@ Error vitdec_hard(ByteRef code_bits, MatRef<u32> next_states, MatRef<u32> output
     return Error::ok();
 }
 
-} // namespace keel::comm
+} // namespace stem::comm

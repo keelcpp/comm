@@ -1,8 +1,10 @@
-#include "keel/comm.h"
+#include "stem/comm.h"
 
 #include "keel/math.h"
 
-namespace keel::comm {
+using namespace keel;
+
+namespace stem::comm {
 
 namespace {
 
@@ -271,4 +273,4 @@ Result<f64> modnorm(ArrayRef<c64> ref_constellation, NormMode mode, f64 target_p
     return (pk > 0.0) ? (keel::sqrt(target_power / pk) * inv_scale) : 1.0;
 }
 
-} // namespace keel::comm
+} // namespace stem::comm

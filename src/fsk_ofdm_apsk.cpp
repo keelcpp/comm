@@ -1,12 +1,14 @@
-#include "keel/comm.h"
+#include "stem/comm.h"
 
 #include "keel/arena.h"
 #include "keel/array.h"
 #include "keel/fft.h"
 #include "keel/math.h"
-#include "keel/signal.h"
+#include "stem/signal.h"
 
-namespace keel::comm {
+using namespace keel;
+
+namespace stem::comm {
 
 namespace {
 
@@ -289,7 +291,7 @@ Error pm_demod(ArrayRef<f64> y, f64 fc, f64 fs, f64 phase_dev, f64 init_phase,
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<c64> analytic(y.size(), c64(0.0, 0.0), scratch.allocator());
-    KEEL_TRY(keel::signal::hilbert(y, analytic.as_mut_ref(), scratch.allocator()));
+    KEEL_TRY(stem::signal::hilbert(y, analytic.as_mut_ref(), scratch.allocator()));
 
     const f64 two_pi_fc = kTau * fc;
     const f64 inv_fs = 1.0 / fs;
@@ -350,7 +352,7 @@ Error fm_demod(ArrayRef<f64> y, f64 fc, f64 fs, f64 freq_dev, f64 init_phase,
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<c64> analytic(y.size(), c64(0.0, 0.0), scratch.allocator());
-    KEEL_TRY(keel::signal::hilbert(y, analytic.as_mut_ref(), scratch.allocator()));
+    KEEL_TRY(stem::signal::hilbert(y, analytic.as_mut_ref(), scratch.allocator()));
 
     const f64 two_pi_fc = kTau * fc;
     const f64 inv_fs = 1.0 / fs;
@@ -383,7 +385,7 @@ Error ssb_mod(ArrayRef<f64> x, f64 fc, f64 fs, f64 init_phase, bool upper, MutAr
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<c64> analytic(x.size(), c64(0.0, 0.0), scratch.allocator());
-    KEEL_TRY(keel::signal::hilbert(x, analytic.as_mut_ref(), scratch.allocator()));
+    KEEL_TRY(stem::signal::hilbert(x, analytic.as_mut_ref(), scratch.allocator()));
 
     const f64 two_pi_fc = kTau * fc;
     const f64 inv_fs = 1.0 / fs;
@@ -449,4 +451,4 @@ Result<f64> msk_demod_diff(ArrayRef<c64> samples, i32 nsamp, f64 init_phase,
     return ph;
 }
 
-} // namespace keel::comm
+} // namespace stem::comm

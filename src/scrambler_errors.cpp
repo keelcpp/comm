@@ -1,8 +1,10 @@
-#include "keel/comm.h"
+#include "stem/comm.h"
 
 #include "keel/math.h"
 
-namespace keel::comm {
+using namespace keel;
+
+namespace stem::comm {
 
 namespace {
 
@@ -120,4 +122,4 @@ Result<ErrorStats> sym_error_rate(ArrayRef<f64> a, ArrayRef<f64> b) noexcept {
     return ErrorStats{count, as<f64>(count) / as<f64>(n)};
 }
 
-} // namespace keel::comm
+} // namespace stem::comm

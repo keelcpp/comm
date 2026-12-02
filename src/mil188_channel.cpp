@@ -1,12 +1,14 @@
-// keelcpp/comm/src/mil188_channel.cpp
+// stemcpp/comm/src/mil188_channel.cpp
 // Pure zero-STL MIL-STD-188-110B/C QAM constellations/mod/demod and
 // channel metrics (qfunc, ber_awgn, noise_bw).
 
-#include "keel/comm.h"
+#include "stem/comm.h"
 
 #include "keel/math.h"
 
-namespace keel::comm {
+using namespace keel;
+
+namespace stem::comm {
 
 namespace {
 
@@ -261,4 +263,4 @@ Result<f64> noise_bw(ArrayRef<f64> b, ArrayRef<f64> a, i32 n_samp, f64 fs) noexc
     return (ref_h2 > 0.0) ? (fs * sum_h2 / ref_h2 / nd) : 0.0;
 }
 
-} // namespace keel::comm
+} // namespace stem::comm

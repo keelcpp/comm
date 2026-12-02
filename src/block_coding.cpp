@@ -1,10 +1,12 @@
-#include "keel/comm.h"
+#include "stem/comm.h"
 
 #include "keel/algo.h"
 #include "keel/arena.h"
 #include "keel/array.h"
 
-namespace keel::comm {
+using namespace keel;
+
+namespace stem::comm {
 
 namespace {
 
@@ -544,4 +546,4 @@ Error block_decode(MatRef<u8> code_words, MatRef<u8> g, MatRef<u8> h, MutMatRef<
     return Error::ok();
 }
 
-} // namespace keel::comm
+} // namespace stem::comm

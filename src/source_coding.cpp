@@ -1,11 +1,13 @@
-#include "keel/comm.h"
+#include "stem/comm.h"
 
 #include "keel/algo.h"
 #include "keel/arena.h"
 #include "keel/array.h"
 #include "keel/math.h"
 
-namespace keel::comm {
+using namespace keel;
+
+namespace stem::comm {
 
 namespace {
 
@@ -709,4 +711,4 @@ Result<DpcmOptResult> dpcm_opt(ArrayRef<f64> training, i32 order, ArrayRef<f64> 
     return dpcm_opt_impl(training, order, init_codebook, 0, alloc);
 }
 
-} // namespace keel::comm
+} // namespace stem::comm

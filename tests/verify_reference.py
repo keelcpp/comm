@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Differential reference verification for keel::comm against NumPy/SciPy and MATLAB R2025b."""
+"""Differential reference verification for stem::comm against NumPy/SciPy and MATLAB R2025b."""
 
 import math
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -13,6 +14,8 @@ from scipy import signal as sc_signal
 
 
 def find_exe() -> Path:
+    if len(sys.argv) > 1 and Path(sys.argv[1]).is_file():
+        return Path(sys.argv[1])
     root = Path(__file__).resolve().parent.parent
     candidates = [
         root / "build" / "Release" / "test_comm.exe",
@@ -175,7 +178,11 @@ def main() -> int:
     exe = find_exe()
     proc = subprocess.run([str(exe), "--dump-ref"], capture_output=True, text=True, check=True)
     keel_kv = parse_kv(proc.stdout)
-    mat_kv = run_matlab_ref()
+    if shutil.which("matlab") is None:
+        print("  [SKIP] MATLAB not found on PATH")
+        mat_kv = None
+    else:
+        mat_kv = run_matlab_ref()
 
     passed = 0
     failed = 0
@@ -203,41 +210,54 @@ def main() -> int:
             print(f"FAIL {name}: exact mismatch\n  got={got}\n  ref={ref}")
             failed += 1
 
-    # 1. Digital modulation (vs MATLAB R2025b)
-    for k in ["PSK8_GRAY", "PSK8_BIN", "DPSK4_GRAY", "PAM4_GRAY", "PAM4_BIN",
-              "QAM16_GRAY_RAW", "QAM16_GRAY_UNIT", "QAM16_BIN_RAW",
-              "PAM8_GRAY", "QAM64_GRAY_RAW", "FSK8_GRAY_CONT"]:
-        check_close(f"MATLAB:{k}", parse_c64(keel_kv[k]), parse_c64(mat_kv[k]), atol=1e-12, rtol=1e-12)
-    check_close("MATLAB:MODNORM_QAM16", parse_f64(keel_kv["MODNORM_QAM16"]), parse_f64(mat_kv["MODNORM_QAM16"]), 1e-13, 1e-13)
+    if mat_kv is not None:
+        # 1. Digital modulation (vs MATLAB R2025b)
+        for k in ["PSK8_GRAY", "PSK8_BIN", "DPSK4_GRAY", "PAM4_GRAY", "PAM4_BIN",
+                  "QAM16_GRAY_RAW", "QAM16_GRAY_UNIT", "QAM16_BIN_RAW",
+                  "PAM8_GRAY", "QAM64_GRAY_RAW", "FSK8_GRAY_CONT"]:
+            check_close(f"MATLAB:{k}", parse_c64(keel_kv[k]), parse_c64(mat_kv[k]), atol=1e-12, rtol=1e-12)
+        check_close("MATLAB:MODNORM_QAM16", parse_f64(keel_kv["MODNORM_QAM16"]), parse_f64(mat_kv["MODNORM_QAM16"]), 1e-13, 1e-13)
 
-    # 2. Pulse shaping & companding (vs MATLAB R2025b)
-    for k in ["RCOS_SQRT_025", "RCOS_SQRT_000", "RCOS_NORM_050", "GAUSS_030",
-              "COMPAND_MU_C", "COMPAND_MU_E", "COMPAND_A_C", "COMPAND_A_E"]:
-        check_close(f"MATLAB:{k}", parse_f64(keel_kv[k]), parse_f64(mat_kv[k]), atol=1e-12, rtol=1e-12)
+        # 2. Pulse shaping & companding (vs MATLAB R2025b)
+        for k in ["RCOS_SQRT_025", "RCOS_SQRT_000", "RCOS_NORM_050", "GAUSS_030",
+                  "COMPAND_MU_C", "COMPAND_MU_E", "COMPAND_A_C", "COMPAND_A_E"]:
+            check_close(f"MATLAB:{k}", parse_f64(keel_kv[k]), parse_f64(mat_kv[k]), atol=1e-12, rtol=1e-12)
 
-    # 3. Block coding (exact integer parity vs MATLAB R2025b)
-    for k in ["HAMM3_H", "HAMM3_G", "CYCLPOLY_7_4_MIN", "CYCLPOLY_7_4_ALL",
-              "CYCLGEN_SYS_H", "CYCLGEN_SYS_G", "CYCLGEN_NOSYS_G", "SYNDTABLE_HAMM3"]:
-        check_exact(f"MATLAB:{k}", parse_int(keel_kv[k]), parse_int(mat_kv[k]))
+        # 3. Block coding (exact integer parity vs MATLAB R2025b)
+        for k in ["HAMM3_H", "HAMM3_G", "CYCLPOLY_7_4_MIN", "CYCLPOLY_7_4_ALL",
+                  "CYCLGEN_SYS_H", "CYCLGEN_SYS_G", "CYCLGEN_NOSYS_G", "SYNDTABLE_HAMM3"]:
+            check_exact(f"MATLAB:{k}", parse_int(keel_kv[k]), parse_int(mat_kv[k]))
 
-    # 4. Convolutional coding (exact integer parity vs MATLAB R2025b)
-    for k in ["TRELLIS_NEXT", "TRELLIS_OUT", "CONVENC_6_7", "VITDEC_6_7"]:
-        check_exact(f"MATLAB:{k}", parse_int(keel_kv[k]), parse_int(mat_kv[k]))
+        # 4. Convolutional coding (exact integer parity vs MATLAB R2025b)
+        for k in ["TRELLIS_NEXT", "TRELLIS_OUT", "CONVENC_6_7", "VITDEC_6_7"]:
+            check_exact(f"MATLAB:{k}", parse_int(keel_kv[k]), parse_int(mat_kv[k]))
 
-    # 5. Source coding (vs MATLAB R2025b)
-    check_close("MATLAB:HUFF_AVGLEN", parse_f64(keel_kv["HUFF_AVGLEN"]), parse_f64(mat_kv["HUFF_AVGLEN"]), 1e-14, 1e-14)
-    check_exact("MATLAB:ARITH_BITS", parse_int(keel_kv["ARITH_BITS"]), parse_int(mat_kv["ARITH_BITS"]))
-    check_exact("MATLAB:QUANTIZ_IDX", parse_int(keel_kv["QUANTIZ_IDX"]), parse_int(mat_kv["QUANTIZ_IDX"]))
-    check_close("MATLAB:QUANTIZ_VAL", parse_f64(keel_kv["QUANTIZ_VAL"]), parse_f64(mat_kv["QUANTIZ_VAL"]), 1e-14, 1e-14)
-    check_close("MATLAB:QUANTIZ_DIST", parse_f64(keel_kv["QUANTIZ_DIST"]), parse_f64(mat_kv["QUANTIZ_DIST"]), 1e-14, 1e-14)
-    check_close("MATLAB:LLOYDS_PART", parse_f64(keel_kv["LLOYDS_PART"]), parse_f64(mat_kv["LLOYDS_PART"]), 1e-5, 1e-5)
-    check_close("MATLAB:LLOYDS_CB", parse_f64(keel_kv["LLOYDS_CB"]), parse_f64(mat_kv["LLOYDS_CB"]), 1e-5, 1e-5)
-    check_close("MATLAB:DPCMOPT_PRED", parse_f64(keel_kv["DPCMOPT_PRED"]), parse_f64(mat_kv["DPCMOPT_PRED"]), 1e-12, 1e-12)
-    check_close("MATLAB:DPCMOPT_CB", parse_f64(keel_kv["DPCMOPT_CB"]), parse_f64(mat_kv["DPCMOPT_CB"]), 1e-5, 1e-5)
+        # 5. Source coding (vs MATLAB R2025b)
+        check_close("MATLAB:HUFF_AVGLEN", parse_f64(keel_kv["HUFF_AVGLEN"]), parse_f64(mat_kv["HUFF_AVGLEN"]), 1e-14, 1e-14)
+        check_exact("MATLAB:ARITH_BITS", parse_int(keel_kv["ARITH_BITS"]), parse_int(mat_kv["ARITH_BITS"]))
+        check_exact("MATLAB:QUANTIZ_IDX", parse_int(keel_kv["QUANTIZ_IDX"]), parse_int(mat_kv["QUANTIZ_IDX"]))
+        check_close("MATLAB:QUANTIZ_VAL", parse_f64(keel_kv["QUANTIZ_VAL"]), parse_f64(mat_kv["QUANTIZ_VAL"]), 1e-14, 1e-14)
+        check_close("MATLAB:QUANTIZ_DIST", parse_f64(keel_kv["QUANTIZ_DIST"]), parse_f64(mat_kv["QUANTIZ_DIST"]), 1e-14, 1e-14)
+        check_close("MATLAB:LLOYDS_PART", parse_f64(keel_kv["LLOYDS_PART"]), parse_f64(mat_kv["LLOYDS_PART"]), 1e-5, 1e-5)
+        check_close("MATLAB:LLOYDS_CB", parse_f64(keel_kv["LLOYDS_CB"]), parse_f64(mat_kv["LLOYDS_CB"]), 1e-5, 1e-5)
+        check_close("MATLAB:DPCMOPT_PRED", parse_f64(keel_kv["DPCMOPT_PRED"]), parse_f64(mat_kv["DPCMOPT_PRED"]), 1e-12, 1e-12)
+        check_close("MATLAB:DPCMOPT_CB", parse_f64(keel_kv["DPCMOPT_CB"]), parse_f64(mat_kv["DPCMOPT_CB"]), 1e-5, 1e-5)
 
-    # 6. FSK, OFDM, Analog modulation
-    check_close("MATLAB:FSK4_CONT", parse_c64(keel_kv["FSK4_CONT"]), parse_c64(mat_kv["FSK4_CONT"]), 1e-12, 1e-12)
-    check_close("MATLAB:FSK4_DISC", parse_c64(keel_kv["FSK4_DISC"]), parse_c64(mat_kv["FSK4_DISC"]), 1e-12, 1e-12)
+        # 6. FSK & Analog modulation (vs MATLAB R2025b)
+        check_close("MATLAB:FSK4_CONT", parse_c64(keel_kv["FSK4_CONT"]), parse_c64(mat_kv["FSK4_CONT"]), 1e-12, 1e-12)
+        check_close("MATLAB:FSK4_DISC", parse_c64(keel_kv["FSK4_DISC"]), parse_c64(mat_kv["FSK4_DISC"]), 1e-12, 1e-12)
+        for k in ["PM_MOD", "AM_MOD", "FM_MOD", "SSB_LOWER", "SSB_UPPER"]:
+            check_close(f"MATLAB:{k}", parse_f64(keel_kv[k]), parse_f64(mat_kv[k]), 1e-12, 1e-12)
+
+        check_close("MATLAB:QFUNC", parse_f64(keel_kv["QFUNC"]), parse_f64(mat_kv["QFUNC"]), 1e-15, 1e-14)
+
+        k_ber = parse_f64(keel_kv["BER_AWGN"])
+        m_ber = parse_f64(mat_kv["BER_AWGN"])
+        for idx, label in enumerate(["BPSK", "QPSK", "8PSK", "16QAM", "4PAM", "2FSK", "2DPSK"]):
+            tol = 5e-3 if label == "8PSK" else (1e-9 if label == "4PAM" else 1e-12)
+            check_close(f"MATLAB:BER_{label}", np.array([k_ber[idx]]), np.array([m_ber[idx]]), atol=1e-14, rtol=tol)
+
+        check_close("MATLAB:NOISE_BW", parse_f64(keel_kv["NOISE_BW"]), parse_f64(mat_kv["NOISE_BW"]), 1e-11, 1e-11)
 
     # OFDM vs NumPy IFFT + CP
     ofdm_in = np.array([(i % 4) - 1.5 + 1j * ((i // 4) - 1.5) for i in range(16)], dtype=np.complex128).reshape(2, 8)
@@ -247,23 +267,9 @@ def main() -> int:
         ofdm_ref.append(np.concatenate([td[-2:], td]))
     check_close("NUMPY:OFDM_TX", parse_c64(keel_kv["OFDM_TX"]), np.concatenate(ofdm_ref), 1e-12, 1e-12)
 
-    for k in ["PM_MOD", "AM_MOD", "FM_MOD", "SSB_LOWER", "SSB_UPPER"]:
-        check_close(f"MATLAB:{k}", parse_f64(keel_kv[k]), parse_f64(mat_kv[k]), 1e-12, 1e-12)
-
-    # 7. Channel metrics (vs SciPy + MATLAB R2025b)
+    # 7. Channel metrics (vs SciPy)
     q_x = np.array([-2.0, 0.0, 1.0, 2.5, 5.0])
     check_close("SCIPY:QFUNC", parse_f64(keel_kv["QFUNC"]), 0.5 * sc_special.erfc(q_x / math.sqrt(2.0)), 1e-15, 1e-14)
-    check_close("MATLAB:QFUNC", parse_f64(keel_kv["QFUNC"]), parse_f64(mat_kv["QFUNC"]), 1e-15, 1e-14)
-
-    # Note: 8-PSK high-SNR analytical approximation in keel matches MATLAB berawgn closely;
-    # check BPSK/QPSK/16-QAM/4-PAM/2-FSK/2-DPSK tightly and 8-PSK to analytical bound tolerance.
-    k_ber = parse_f64(keel_kv["BER_AWGN"])
-    m_ber = parse_f64(mat_kv["BER_AWGN"])
-    for idx, label in enumerate(["BPSK", "QPSK", "8PSK", "16QAM", "4PAM", "2FSK", "2DPSK"]):
-        tol = 5e-3 if label == "8PSK" else (1e-9 if label == "4PAM" else 1e-12)
-        check_close(f"MATLAB:BER_{label}", np.array([k_ber[idx]]), np.array([m_ber[idx]]), atol=1e-14, rtol=tol)
-
-    check_close("MATLAB:NOISE_BW", parse_f64(keel_kv["NOISE_BW"]), parse_f64(mat_kv["NOISE_BW"]), 1e-11, 1e-11)
 
     # Extra SciPy independent check for SSB & noisebw Parseval identity
     xsig = 0.4 * np.sin(2.0 * np.pi * 50.0 * np.arange(32) / 1000.0)

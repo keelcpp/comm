@@ -1,8 +1,10 @@
-#include "keel/comm.h"
+#include "stem/comm.h"
 
 #include "keel/math.h"
 
-namespace keel::comm {
+using namespace keel;
+
+namespace stem::comm {
 
 namespace {
 
@@ -154,4 +156,4 @@ Error compand(ArrayRef<f64> in, f64 param, f64 peak_v, CompandMode mode,
     return Error::ok();
 }
 
-} // namespace keel::comm
+} // namespace stem::comm

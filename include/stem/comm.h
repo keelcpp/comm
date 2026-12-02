@@ -9,7 +9,25 @@
 #include "keel/ref.h"
 #include "keel/result.h"
 
-namespace keel::comm {
+namespace stem::comm {
+
+using keel::Allocator;
+using keel::Array;
+using keel::ArrayRef;
+using keel::ByteRef;
+using keel::c64;
+using keel::Error;
+using keel::f64;
+using keel::i32;
+using keel::MatRef;
+using keel::MutArrayRef;
+using keel::MutByteRef;
+using keel::MutMatRef;
+using keel::Result;
+using keel::u32;
+using keel::u64;
+using keel::u8;
+using keel::usize;
 
 enum class SymbolOrder : u8 {
     Gray = 0,
@@ -408,4 +426,4 @@ enum class AwgnMod : u8 {
 [[nodiscard]] Result<f64> noise_bw(ArrayRef<f64> b, ArrayRef<f64> a, i32 n_samp = 1024,
                                    f64 fs = 1.0) noexcept;
 
-} // namespace keel::comm
+} // namespace stem::comm

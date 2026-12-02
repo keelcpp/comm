@@ -1,4 +1,4 @@
-#include "keel/comm.h"
+#include <stem/comm.h>
 
 #include "keel/format.h"
 #include "keel/math.h"
@@ -6,7 +6,7 @@
 namespace {
 
 using namespace keel;
-namespace cm = keel::comm;
+namespace cm = stem::comm;
 
 i32 g_failures = 0;
 
@@ -744,7 +744,7 @@ int main(int argc, char** argv) {
     test_hardening_regressions();
 
     if (g_failures == 0) {
-        keel::println("ALL keel::comm TESTS PASSED");
+        keel::println("ALL stem::comm TESTS PASSED");
         return 0;
     }
     keel::eprintln("TOTAL FAILURES: %d", g_failures);

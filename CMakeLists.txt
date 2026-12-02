@@ -1,9 +1,13 @@
 cmake_minimum_required(VERSION 3.21)
-project(keel_comm VERSION 1.0.0 LANGUAGES CXX)
+project(stem_comm VERSION 1.0.0 LANGUAGES CXX)
 
-option(KEEL_COMM_NO_EXCEPTIONS_RTTI "Compile keel_comm without C++ exceptions and RTTI" OFF)
-option(KEEL_COMM_WARNINGS_AS_ERRORS "Treat compiler warnings as errors in keel_comm" ${PROJECT_IS_TOP_LEVEL})
-option(KEEL_COMM_BUILD_TESTS "Build keel_comm unit tests and header purity checks" ${PROJECT_IS_TOP_LEVEL})
+option(STEM_COMM_NO_EXCEPTIONS_RTTI "Compile stem_comm without C++ exceptions and RTTI" OFF)
+option(STEM_COMM_WARNINGS_AS_ERRORS "Treat compiler warnings as errors in stem_comm" ${PROJECT_IS_TOP_LEVEL})
+option(STEM_COMM_BUILD_TESTS "Build stem_comm unit tests and header purity checks" ${PROJECT_IS_TOP_LEVEL})
+
+if(STEM_COMM_BUILD_TESTS)
+    enable_testing()
+endif()
 
 if(NOT TARGET keel::keel)
     find_package(keel QUIET CONFIG)
@@ -12,62 +16,72 @@ if(NOT TARGET keel::keel)
     include(FetchContent)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../keel/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL)
         set(FETCHCONTENT_SOURCE_DIR_KEEL "${CMAKE_CURRENT_SOURCE_DIR}/../keel" CACHE PATH "Local keel checkout")
+    elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/keel/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL)
+        set(FETCHCONTENT_SOURCE_DIR_KEEL "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/keel" CACHE PATH "Local keel checkout")
     endif()
-    if(KEEL_COMM_NO_EXCEPTIONS_RTTI)
+    if(STEM_COMM_NO_EXCEPTIONS_RTTI)
         set(KEEL_NO_EXCEPTIONS_RTTI ON CACHE BOOL "" FORCE)
     endif()
     FetchContent_Declare(
         keel
         GIT_REPOSITORY https://github.com/keelcpp/keel.git
-        GIT_TAG        befcdeb5e42861791535c3a22948cf14f3b50241
+        GIT_TAG        4d7151744f7963edfaf5bb50a701efac344f769e
     )
     FetchContent_MakeAvailable(keel)
 endif()
 
 if(NOT TARGET keel::fft)
     find_package(keel_fft QUIET CONFIG)
+    if(TARGET keel::keel_fft AND NOT TARGET keel::fft)
+        add_library(keel::fft ALIAS keel::keel_fft)
+    endif()
 endif()
 if(NOT TARGET keel::fft)
     include(FetchContent)
     set(KEEL_FFT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    if(KEEL_COMM_NO_EXCEPTIONS_RTTI)
-        set(KEEL_FFT_NO_EXCEPTIONS_RTTI ON CACHE BOOL "" FORCE)
-    endif()
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../fft/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL_FFT)
         set(FETCHCONTENT_SOURCE_DIR_KEEL_FFT "${CMAKE_CURRENT_SOURCE_DIR}/../fft" CACHE PATH "Local keel_fft checkout")
+    elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/fft/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL_FFT)
+        set(FETCHCONTENT_SOURCE_DIR_KEEL_FFT "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/fft" CACHE PATH "Local keel_fft checkout")
+    endif()
+    if(STEM_COMM_NO_EXCEPTIONS_RTTI)
+        set(KEEL_FFT_NO_EXCEPTIONS_RTTI ON CACHE BOOL "" FORCE)
     endif()
     FetchContent_Declare(
         keel_fft
         GIT_REPOSITORY https://github.com/keelcpp/fft.git
-        GIT_TAG        2ffc245dfc7a236ff79c1801c800ca8f881772f1
+        GIT_TAG        7aca1a7fea7475ba3602c62f9b819794be8586c2
     )
     FetchContent_MakeAvailable(keel_fft)
 endif()
 
-if(NOT TARGET keel::signal)
-    find_package(keel_signal QUIET CONFIG)
+if(NOT TARGET stem::signal)
+    find_package(stem_signal QUIET CONFIG)
+    if(TARGET stem::stem_signal AND NOT TARGET stem::signal)
+        add_library(stem::signal ALIAS stem::stem_signal)
+    endif()
 endif()
-if(NOT TARGET keel::signal)
+if(NOT TARGET stem::signal)
     include(FetchContent)
-    set(KEEL_SIGNAL_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    if(KEEL_COMM_NO_EXCEPTIONS_RTTI)
-        set(KEEL_SIGNAL_NO_EXCEPTIONS_RTTI ON CACHE BOOL "" FORCE)
+    set(STEM_SIGNAL_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../poly/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_STEM_POLY)
+        set(FETCHCONTENT_SOURCE_DIR_STEM_POLY "${CMAKE_CURRENT_SOURCE_DIR}/../poly" CACHE PATH "Local stem_poly checkout")
     endif()
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../poly/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL_POLY)
-        set(FETCHCONTENT_SOURCE_DIR_KEEL_POLY "${CMAKE_CURRENT_SOURCE_DIR}/../poly" CACHE PATH "Local keel_poly checkout")
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../signal/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_STEM_SIGNAL)
+        set(FETCHCONTENT_SOURCE_DIR_STEM_SIGNAL "${CMAKE_CURRENT_SOURCE_DIR}/../signal" CACHE PATH "Local stem_signal checkout")
     endif()
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../signal/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL_SIGNAL)
-        set(FETCHCONTENT_SOURCE_DIR_KEEL_SIGNAL "${CMAKE_CURRENT_SOURCE_DIR}/../signal" CACHE PATH "Local keel_signal checkout")
+    if(STEM_COMM_NO_EXCEPTIONS_RTTI)
+        set(STEM_SIGNAL_NO_EXCEPTIONS_RTTI ON CACHE BOOL "" FORCE)
     endif()
     FetchContent_Declare(
-        keel_signal
-        GIT_REPOSITORY https://github.com/keelcpp/signal.git
-        GIT_TAG        bbb98af7e121873f3b7b27175619201941f096a2
+        stem_signal
+        GIT_REPOSITORY https://github.com/stemcpp/signal.git
+        GIT_TAG        145fb8b1eb85b9455d043199bd548bb744e112bc
     )
-    FetchContent_MakeAvailable(keel_signal)
+    FetchContent_MakeAvailable(stem_signal)
 endif()
 
-add_library(keel_comm STATIC
+add_library(stem_comm STATIC
     src/modulation.cpp
     src/pulse_compand.cpp
     src/scrambler_errors.cpp
@@ -77,88 +91,88 @@ add_library(keel_comm STATIC
     src/fsk_ofdm_apsk.cpp
     src/mil188_channel.cpp
 )
-add_library(keel::comm ALIAS keel_comm)
+add_library(stem::comm ALIAS stem_comm)
 
-target_link_libraries(keel_comm PUBLIC keel::keel PRIVATE keel::fft keel::signal)
+target_link_libraries(stem_comm
+    PUBLIC  keel::keel
+    PRIVATE keel::fft stem::signal
+)
 
-target_compile_features(keel_comm PUBLIC cxx_std_20)
-set_target_properties(keel_comm PROPERTIES
+target_compile_features(stem_comm PUBLIC cxx_std_20)
+set_target_properties(stem_comm PROPERTIES
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS OFF
     POSITION_INDEPENDENT_CODE ON
 )
 
-target_include_directories(keel_comm PUBLIC
+target_include_directories(stem_comm PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
 )
 
 if(MSVC)
-    if(KEEL_COMM_NO_EXCEPTIONS_RTTI)
+    if(STEM_COMM_NO_EXCEPTIONS_RTTI)
         string(REGEX REPLACE "/EH[a-z]+" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
         string(REGEX REPLACE "/GR" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
-        target_compile_options(keel_comm PUBLIC /EHs-c- /GR-)
-        target_compile_definitions(keel_comm PUBLIC _HAS_EXCEPTIONS=0)
+        target_compile_options(stem_comm PUBLIC /EHs-c- /GR-)
+        target_compile_definitions(stem_comm PUBLIC _HAS_EXCEPTIONS=0)
     endif()
 else()
-    if(KEEL_COMM_NO_EXCEPTIONS_RTTI)
-        target_compile_options(keel_comm PUBLIC -fno-exceptions -fno-rtti)
+    if(STEM_COMM_NO_EXCEPTIONS_RTTI)
+        target_compile_options(stem_comm PUBLIC -fno-exceptions -fno-rtti)
     endif()
 endif()
 
-if(KEEL_COMM_BUILD_TESTS)
-    enable_testing()
-endif()
-
-keel_enforce_guidelines(keel_comm
+keel_enforce_guidelines(stem_comm
     SCOPE ALL
     BAN_STL ON
     BAN_RAW_INTS ALL
     BAN_RAW_FLOATS ALL
     BAN_ARITHMETIC_STATIC_CAST ALL
     ALLOW_STDEXCEPT OFF
+    ALLOWED_ANGLE_PREFIXES "keel/" "stem/"
     HEADERS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include"
     SCAN_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/src"
-    STANDALONE_HEADERS ${KEEL_COMM_BUILD_TESTS}
+    STANDALONE_HEADERS ${STEM_COMM_BUILD_TESTS}
     TEST_NAME test_guidelines_headers
     WARNINGS ON
-    WARNINGS_AS_ERRORS ${KEEL_COMM_WARNINGS_AS_ERRORS}
+    WARNINGS_AS_ERRORS ${STEM_COMM_WARNINGS_AS_ERRORS}
 )
 
 include(CMakePackageConfigHelpers)
-install(TARGETS keel_comm EXPORT keel_commTargets
+install(TARGETS stem_comm EXPORT stem_commTargets
     ARCHIVE DESTINATION lib
     LIBRARY DESTINATION lib
     RUNTIME DESTINATION bin
 )
-install(DIRECTORY include/keel DESTINATION include)
-install(EXPORT keel_commTargets
-    FILE keel_commTargets.cmake
-    NAMESPACE keel::
-    DESTINATION lib/cmake/keel_comm
+install(DIRECTORY include/stem DESTINATION include)
+install(EXPORT stem_commTargets
+    FILE stem_commTargets.cmake
+    NAMESPACE stem::
+    DESTINATION lib/cmake/stem_comm
 )
 configure_package_config_file(
-    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/keel_commConfig.cmake.in"
-    "${CMAKE_CURRENT_BINARY_DIR}/keel_commConfig.cmake"
-    INSTALL_DESTINATION lib/cmake/keel_comm
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/stem_commConfig.cmake.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/stem_commConfig.cmake"
+    INSTALL_DESTINATION lib/cmake/stem_comm
 )
 write_basic_package_version_file(
-    "${CMAKE_CURRENT_BINARY_DIR}/keel_commConfigVersion.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/stem_commConfigVersion.cmake"
     VERSION ${PROJECT_VERSION}
     COMPATIBILITY SameMinorVersion
 )
 install(FILES
-    "${CMAKE_CURRENT_BINARY_DIR}/keel_commConfig.cmake"
-    "${CMAKE_CURRENT_BINARY_DIR}/keel_commConfigVersion.cmake"
-    DESTINATION lib/cmake/keel_comm
+    "${CMAKE_CURRENT_BINARY_DIR}/stem_commConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/stem_commConfigVersion.cmake"
+    DESTINATION lib/cmake/stem_comm
 )
 
-if(KEEL_COMM_BUILD_TESTS)
+if(STEM_COMM_BUILD_TESTS)
     enable_testing()
 
     add_executable(test_comm tests/test_comm.cpp)
-    target_link_libraries(test_comm PRIVATE keel::comm)
+    target_link_libraries(test_comm PRIVATE stem::comm)
     keel_enforce_guidelines(test_comm
         SCOPE ALL
         BAN_STL ON
@@ -166,8 +180,9 @@ if(KEEL_COMM_BUILD_TESTS)
         BAN_RAW_FLOATS ALL
         BAN_ARITHMETIC_STATIC_CAST ALL
         ALLOW_STDEXCEPT OFF
+        ALLOWED_ANGLE_PREFIXES "keel/" "stem/"
         WARNINGS ON
-        WARNINGS_AS_ERRORS ${KEEL_COMM_WARNINGS_AS_ERRORS}
+        WARNINGS_AS_ERRORS ${STEM_COMM_WARNINGS_AS_ERRORS}
     )
     add_test(NAME test_comm COMMAND test_comm)
 
