@@ -182,41 +182,41 @@ Error mil188_qam_demod(ArrayRef<c64> samples, i32 order, MutArrayRef<i32> out) n
     return genqam_demod(samples, table, out);
 }
 
-f64 qfunc(f64 x) noexcept { return 0.5 * erfc(x * kInvSqrt2); }
+f64 qfunc(f64 x) noexcept { return 0.5 * keel::erfc(x * kInvSqrt2); }
 
 Result<f64> ber_awgn(f64 ebno_db, AwgnMod mod, i32 order) noexcept {
     if (is_nan(ebno_db) || order < 2) {
         return ErrorCode::InvalidArgument;
     }
-    const f64 ebno = pow(10.0, ebno_db / 10.0);
+    const f64 ebno = keel::pow(10.0, ebno_db / 10.0);
     const f64 md = as<f64>(order);
     switch (mod) {
     case AwgnMod::Psk: {
         if (order == 2 || order == 4) {
-            return 0.5 * erfc(sqrt(ebno));
+            return 0.5 * keel::erfc(keel::sqrt(ebno));
         }
-        const f64 k = log2(md);
-        const f64 arg = sqrt(2.0 * k * ebno) * sin(kPi / md);
-        return (2.0 / k) * 0.5 * erfc(arg * kInvSqrt2);
+        const f64 k = keel::log2(md);
+        const f64 arg = keel::sqrt(2.0 * k * ebno) * keel::sin(kPi / md);
+        return (2.0 / k) * 0.5 * keel::erfc(arg * kInvSqrt2);
     }
     case AwgnMod::Qam: {
         if (order < 4) {
             return ErrorCode::InvalidArgument;
         }
-        const f64 k = log2(md);
-        const f64 rt = sqrt(md);
-        const f64 base = erfc(sqrt(3.0 * k * ebno / (2.0 * (md - 1.0))));
+        const f64 k = keel::log2(md);
+        const f64 rt = keel::sqrt(md);
+        const f64 base = keel::erfc(keel::sqrt(3.0 * k * ebno / (2.0 * (md - 1.0))));
         return 2.0 * (1.0 - 1.0 / rt) * base / k;
     }
     case AwgnMod::Pam: {
-        const f64 k = log2(md);
-        const f64 base = erfc(sqrt(3.0 * k * ebno / (md * md - 1.0)));
+        const f64 k = keel::log2(md);
+        const f64 base = keel::erfc(keel::sqrt(3.0 * k * ebno / (md * md - 1.0)));
         return (md - 1.0) / (md * k) * base;
     }
     case AwgnMod::Fsk:
-        return 0.5 * erfc(sqrt(0.5 * ebno));
+        return 0.5 * keel::erfc(keel::sqrt(0.5 * ebno));
     case AwgnMod::Dpsk:
-        return 0.5 * exp(-ebno);
+        return 0.5 * keel::exp(-ebno);
     }
     return ErrorCode::InvalidArgument;
 }
