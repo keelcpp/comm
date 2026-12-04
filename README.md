@@ -2,6 +2,12 @@
 
 Zero-STL C++20 digital communications kernels built on [`keel`](https://github.com/keelcpp/keel) and [`stem::signal`](https://github.com/stemcpp/signal).
 
+## SAST Tools
+
+[![PVS-Studio](https://img.shields.io/badge/PVS--Studio-SAST%20Verified-01a8e5?style=for-the-badge)](https://pvs-studio.com/pvs-studio/?utm_source=website&utm_medium=github&utm_campaign=open_source)
+
+[PVS-Studio](https://pvs-studio.com/pvs-studio/?utm_source=website&utm_medium=github&utm_campaign=open_source) - static code analyzer for Enterprise (C, C++, C#, Go, and Java) and Web (JS and TS) development.
+
 ## Features
 
 - **Digital & analog modulation**: M-PSK (`psk_mod`/`psk_demod`), M-DPSK (`dpsk_mod`/`dpsk_demod`), M-PAM (`pam_mod`/`pam_demod`), rectangular M-QAM (`qam_mod`/`qam_demod`), MIL-STD-188-110 QAM (`mil188_constellation`, `mil188_qam_mod`/`mil188_qam_demod`), M-FSK (`fsk_mod`/`fsk_demod`), OFDM (`ofdm_mod`/`ofdm_demod`), multi-ring APSK & generic constellations (`apsk_constellation`, `genqam_mod`/`genqam_demod`), differential MSK (`msk_mod_diff`/`msk_demod_diff`), analog PM/AM/FM/SSB (`pm_mod`/`pm_demod`, `am_mod`, `fm_mod`/`fm_demod`, `ssb_mod`), Gray coding (`to_gray`/`from_gray`), and constellation normalization (`modnorm`).
